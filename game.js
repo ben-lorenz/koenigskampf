@@ -1,0 +1,2207 @@
+const SUITS = [
+    { name: "Herz", symbol: "♥", color: "red" },
+    { name: "Karo", symbol: "♦", color: "red" },
+    { name: "Pik", symbol: "♠", color: "black" },
+    { name: "Kreuz", symbol: "♣", color: "black" }
+];
+
+const VALUES = [
+    { value: 2, label: "2" },
+    { value: 3, label: "3" },
+    { value: 4, label: "4" },
+    { value: 5, label: "5" },
+    { value: 6, label: "6" },
+    { value: 7, label: "7" },
+    { value: 8, label: "8" },
+    { value: 9, label: "9" },
+    { value: 10, label: "10" },
+    { value: 11, label: "B" },
+    { value: 12, label: "D" },
+    { value: 13, label: "K" },
+    { value: 14, label: "A" }
+];
+
+const MAX_ACTIONS = 3;
+const MAX_LIVES = 5;
+const LEADER_CHARGES = 5;
+const LEADER_BONUS = 3;
+const STORAGE_KEY = "koenigskampf_setup_v1";
+
+const GAME_MODES = {
+    classic: {
+        label: "Klassisch",
+        maxPlayers: 6,
+        hint: "Klassisch: Alle Regeln und Sonderkarten wie gewohnt (2–6 Spieler)."
+    },
+    custom: {
+        label: "Individuell",
+        maxPlayers: 6,
+        hint: "Individuell: Wähle frei, welche Sonderkarten im Kartensatz enthalten sind (2–6 Spieler)."
+    },
+    leader: {
+        label: "Anführer-Modus",
+        maxPlayers: 4,
+        hint: "Anführer-Modus (max. 4 Spieler): Jeder hat dauerhaft einen Anführer (+3). Keine Anführerkarten im Deck, dafür mehr Narr-Karten."
+    }
+};
+
+const AI_PROFILES = {
+    simple: { label: "KI: Basis (Simpel)", badge: "🤖 Basis" },
+    aggressive: { label: "KI: Draufgänger", badge: "⚔ Draufgänger" },
+    defensive: { label: "KI: Festung", badge: "🛡 Festung" },
+    trickster: { label: "KI: Taktiker", badge: "🃏 Taktiker" },
+    opportunist: { label: "KI: Opportunist", badge: "💎 Opportunist" }
+};
+
+const SPECIAL_CARDS = [
+    { name: "Extraleben", symbol: "♥", effect: "life", count: 3 },
+    { name: "Kanone", symbol: "⚔", effect: "cannon", count: 3 },
+    { name: "Phalanx", symbol: "♜", effect: "phalanx", count: 3 },
+    { name: "Pest", symbol: "☠", effect: "plague", count: 2 },
+    { name: "Schild", symbol: "🛡", effect: "shield", count: 3 },
+    { name: "Narr", symbol: "🃏", effect: "joker", count: 1 },
+    { name: "Magier", symbol: "✨", effect: "magician", count: 1 },
+
+    // Neue Sonderkarten
+    { name: "Blitz", symbol: "⚡", effect: "lightning", count: 2 },
+    { name: "Spiegel", symbol: "🪞", effect: "mirror", count: 2 },
+    { name: "Schatz", symbol: "💎", effect: "treasure", count: 2 },
+    { name: "Zeitstopp", symbol: "⌛", effect: "timestop", count: 2 },
+    { name: "Tausch", symbol: "🔄", effect: "swap", count: 2 }
+];
+
+const CUSTOM_SPECIAL_OPTIONS = [
+    ...SPECIAL_CARDS.map(card => ({
+        effect: card.effect,
+        label: `${card.symbol} ${card.name} (${card.count})`
+    })),
+    {
+        effect: "leader",
+        label: "👑 Anführer (4)"
+    }
+];
+
+let players = [];
+let deck = [];
+let discard = [];
+
+let currentPlayer = 0;
+let trump = null;
+let currentMode = "classic";
+let customEnabledEffects = new Set(CUSTOM_SPECIAL_OPTIONS.map(o => o.effect));
+
+let pendingDefense = null;
+
+let healingMode = false;
+let discardMode = false;
+
+let selectedCards = [];
+let selectedTarget = null;
+
+let gameOver = false;
+let actionsUsed = 0;
+
+
+// ========================================
+// KI-GESCHWINDIGKEIT
+// ========================================
+
+function scheduleAI(callback) {
+    setTimeout(callback, 1800);
+}
+
+
+// ========================================
+// KARTEN ERSTELLEN
+// ========================================
+
+function createDeck(mode = currentMode, enabledEffects = customEnabledEffects) {
+    const cards = [];
+
+    SUITS.forEach(suit => {
+        VALUES.forEach(cardValue => {
+            cards.push({
+                id: crypto.randomUUID(),
+                suit: suit.name,
+                symbol: suit.symbol,
+                color: suit.color,
+                value: cardValue.value,
+                label: cardValue.label,
+                special: false
+            });
+        });
+    });
+
+    const isEffectEnabled = effect => {
+        if (mode === "classic") return true;
+        if (mode === "leader") return effect !== "leader";
+        return enabledEffects.has(effect);
+    };
+
+    SPECIAL_CARDS.forEach(special => {
+        if (!isEffectEnabled(special.effect)) return;
+
+        let count = special.count;
+        if (mode === "leader" && special.effect === "joker") {
+            count += SUITS.length; // Mehr Narr-Karten zum Ausgleich permanenter Anführer
+        }
+
+        for (let i = 0; i < count; i++) {
+            cards.push({
+                id: crypto.randomUUID(),
+                suit: null,
+                symbol: special.symbol,
+                color: "black",
+                value: 0,
+                label: special.name,
+                special: true,
+                effect: special.effect
+            });
+        }
+    });
+
+    // Anführer-Sonderkarten (1 pro Farbe) – entfallen im Anführer-Modus
+    if (isEffectEnabled("leader")) {
+        SUITS.forEach(suit => {
+            cards.push({
+                id: crypto.randomUUID(),
+                suit: suit.name,
+                symbol: suit.symbol,
+                color: suit.color,
+                value: 0,
+                label: "Anführer",
+                special: true,
+                effect: "leader"
+            });
+        });
+    }
+
+    return shuffle(cards);
+}
+
+
+// ========================================
+// KARTEN MISCHEN
+// ========================================
+
+function shuffle(array) {
+    const result = [...array];
+
+    for (let i = result.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [result[i], result[j]] = [result[j], result[i]];
+    }
+
+    return result;
+}
+
+
+// ========================================
+// ANFÜHRER- & EFFEKTWERT-HILFSFUNKTIONEN
+// ========================================
+
+function getSuitInfo(suitName) {
+    return SUITS.find(s => s.name === suitName) || null;
+}
+
+function getLeaderBonus(player, card) {
+    if (!player || !player.leader || !card || card.special) return 0;
+    if (!player.leader.permanent && player.leader.charges <= 0) return 0;
+    return player.leader.suit === card.suit ? LEADER_BONUS : 0;
+}
+
+function tickLeader(player) {
+    if (!player || !player.leader || player.leader.permanent) return;
+    player.leader.charges--;
+    if (player.leader.charges <= 0) {
+        player.leader = null;
+    }
+}
+
+function getEffectiveCardValue(card, player, defense = false, pendingDefenseRef = null) {
+    if (!card || card.special || !player) return null;
+
+    const leaderBonus = getLeaderBonus(player, card);
+    const penalty = defense
+        ? (pendingDefenseRef && typeof pendingDefenseRef.penalty === "number"
+            ? pendingDefenseRef.penalty
+            : (player.plaguePenalty || 0))
+        : 0;
+
+    const hasMatchingLeader = leaderBonus > 0;
+    const hasDefensePenalty = defense && penalty > 0;
+
+    if (!hasMatchingLeader && !hasDefensePenalty) return null;
+
+    return card.value + leaderBonus - penalty;
+}
+
+function formatEffectiveValue(value) {
+    if (value <= 0) return "0";
+    if (value <= 10) return String(value);
+    if (value === 11) return "B";
+    if (value === 12) return "D";
+    if (value === 13) return "K";
+    if (value === 14) return "A";
+    return `A + ${value - 14}`;
+}
+
+
+// ========================================
+// MODUS- & SONDERKARTEN-KONFIGURATION
+// ========================================
+
+function getSelectedMode() {
+    const modeSelect = document.getElementById("gameMode");
+    const value = modeSelect ? modeSelect.value : "classic";
+    return GAME_MODES[value] ? value : "classic";
+}
+
+function renderCustomSpecialsConfig() {
+    const container = document.getElementById("customSpecialCards");
+    if (!container) return;
+
+    container.innerHTML = "";
+
+    CUSTOM_SPECIAL_OPTIONS.forEach(option => {
+        const label = document.createElement("label");
+        label.className = "custom-card-option";
+
+        const checkbox = document.createElement("input");
+        checkbox.type = "checkbox";
+        checkbox.dataset.effect = option.effect;
+        checkbox.checked = customEnabledEffects.has(option.effect);
+
+        checkbox.addEventListener("change", () => {
+            if (checkbox.checked) {
+                customEnabledEffects.add(option.effect);
+            } else {
+                customEnabledEffects.delete(option.effect);
+            }
+            saveSetupConfig();
+        });
+
+        const text = document.createElement("span");
+        text.textContent = option.label;
+
+        label.appendChild(checkbox);
+        label.appendChild(text);
+        container.appendChild(label);
+    });
+}
+
+function syncModeUI() {
+    const mode = getSelectedMode();
+    const modeInfo = GAME_MODES[mode];
+    const countSelect = document.getElementById("playerCount");
+    const customPanel = document.getElementById("customSpecialsPanel");
+    const modeHint = document.getElementById("modeHint");
+
+    if (modeHint) {
+        modeHint.textContent = modeInfo.hint;
+    }
+
+    if (customPanel) {
+        customPanel.hidden = mode !== "custom";
+    }
+
+    if (countSelect) {
+        Array.from(countSelect.options).forEach(opt => {
+            const val = Number(opt.value);
+            opt.disabled = val > modeInfo.maxPlayers;
+        });
+
+        if (Number(countSelect.value) > modeInfo.maxPlayers) {
+            countSelect.value = String(modeInfo.maxPlayers);
+            createNameInputs();
+        }
+    }
+}
+
+document.getElementById("gameMode")
+    .addEventListener("change", () => {
+        syncModeUI();
+        saveSetupConfig();
+    });
+
+
+// ========================================
+// SPIELERNAMEN, KI-AUSWAHL & SPEICHERN
+// ========================================
+
+document.getElementById("playerCount")
+    .addEventListener("change", () => {
+        createNameInputs();
+        saveSetupConfig();
+    });
+
+function createNameInputs() {
+    const count = Number(
+        document.getElementById("playerCount").value
+    );
+
+    const container = document.getElementById("playerNames");
+    container.innerHTML = "";
+
+    for (let i = 0; i < count; i++) {
+        const row = document.createElement("div");
+        row.style.marginBottom = "15px";
+
+        const input = document.createElement("input");
+
+        input.type = "text";
+        input.placeholder = `Name Spieler ${i + 1}`;
+        input.id = `playerName${i}`;
+        input.value = `Spieler ${i + 1}`;
+
+        const select = document.createElement("select");
+        select.id = `playerType${i}`;
+
+        select.innerHTML = `
+            <option value="human">Mensch</option>
+            <option value="ai:simple">KI: Basis (Simpel)</option>
+            <option value="ai:aggressive">KI: Draufgänger</option>
+            <option value="ai:defensive">KI: Festung</option>
+            <option value="ai:trickster">KI: Taktiker</option>
+            <option value="ai:opportunist">KI: Opportunist</option>
+        `;
+
+        row.appendChild(input);
+        row.appendChild(select);
+
+        container.appendChild(row);
+    }
+}
+
+function saveSetupConfig() {
+    const mode = getSelectedMode();
+    const maxPlayers = GAME_MODES[mode].maxPlayers;
+    const count = Math.min(
+        maxPlayers,
+        Number(document.getElementById("playerCount").value)
+    );
+    const entries = [];
+
+    for (let i = 0; i < count; i++) {
+        const nameEl = document.getElementById(`playerName${i}`);
+        const typeEl = document.getElementById(`playerType${i}`);
+        if (!nameEl || !typeEl) continue;
+
+        entries.push({
+            name: nameEl.value,
+            type: typeEl.value
+        });
+    }
+
+    try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify({
+            mode,
+            count,
+            entries,
+            customSpecials: Array.from(customEnabledEffects)
+        }));
+    } catch {
+        // Ignorieren, falls Speicher blockiert ist
+    }
+}
+
+function loadSetupConfig() {
+    try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return;
+
+        const data = JSON.parse(raw);
+        if (!data || !Array.isArray(data.entries)) return;
+
+        const modeSelect = document.getElementById("gameMode");
+        const mode = GAME_MODES[data.mode] ? data.mode : "classic";
+        if (modeSelect) modeSelect.value = mode;
+
+        if (Array.isArray(data.customSpecials)) {
+            const validEffects = new Set(CUSTOM_SPECIAL_OPTIONS.map(o => o.effect));
+            customEnabledEffects = new Set(
+                data.customSpecials.filter(eff => validEffects.has(eff))
+            );
+        }
+
+        renderCustomSpecialsConfig();
+
+        const maxPlayers = GAME_MODES[mode].maxPlayers;
+        const countSelect = document.getElementById("playerCount");
+        const count = Math.min(maxPlayers, Math.max(2, Number(data.count) || 4));
+        countSelect.value = String(count);
+
+        createNameInputs();
+
+        data.entries.slice(0, count).forEach((entry, i) => {
+            const nameEl = document.getElementById(`playerName${i}`);
+            const typeEl = document.getElementById(`playerType${i}`);
+            if (nameEl && typeof entry.name === "string") nameEl.value = entry.name;
+            if (typeEl && typeof entry.type === "string") typeEl.value = entry.type;
+        });
+
+        syncModeUI();
+    } catch {
+        // Ignorieren bei defektem JSON
+    }
+}
+
+renderCustomSpecialsConfig();
+createNameInputs();
+loadSetupConfig();
+syncModeUI();
+
+document.getElementById("playerNames").addEventListener("input", saveSetupConfig);
+document.getElementById("playerNames").addEventListener("change", saveSetupConfig);
+
+document.getElementById("targetPlayer")
+    .addEventListener("change", event => {
+        const value = event.target.value;
+        const parsed = value === "" ? -1 : Number(value);
+        setSelectedTarget(parsed);
+    });
+
+const rematchButton = document.getElementById("rematchButton");
+if (rematchButton) {
+    rematchButton.addEventListener("click", () => {
+        loadSetupConfig();
+        startGame();
+    });
+}
+
+
+// ========================================
+// SPIEL STARTEN
+// ========================================
+
+document.getElementById("startButton")
+    .addEventListener("click", startGame);
+
+function startGame() {
+    saveSetupConfig();
+
+    currentMode = getSelectedMode();
+    const maxPlayers = GAME_MODES[currentMode].maxPlayers;
+
+    const count = Math.min(
+        maxPlayers,
+        Number(document.getElementById("playerCount").value)
+    );
+
+    players = [];
+
+    const permanentLeaders = currentMode === "leader" ? shuffle(SUITS) : [];
+
+    for (let i = 0; i < count; i++) {
+        const name = document.getElementById(
+            `playerName${i}`
+        ).value.trim();
+
+        const rawType = document.getElementById(`playerType${i}`).value;
+        const isAI = rawType.startsWith("ai:");
+        const aiProfile = isAI ? rawType.split(":")[1] : null;
+
+        const leader = currentMode === "leader"
+            ? {
+                suit: permanentLeaders[i % permanentLeaders.length].name,
+                charges: Infinity,
+                permanent: true
+            }
+            : null;
+
+        players.push({
+            id: i,
+            name: name || `Spieler ${i + 1}`,
+            hand: [],
+            lives: MAX_LIVES,
+            alive: true,
+            healedThisTurn: false,
+            isAI: isAI,
+            aiProfile: aiProfile,
+            plaguePenalty: 0,
+            actionsToSkip: 0,
+            leader: leader
+        });
+    }
+
+    deck = createDeck(currentMode, customEnabledEffects);
+    discard = [];
+
+    currentPlayer = 0;
+
+    pendingDefense = null;
+    healingMode = false;
+    discardMode = false;
+    selectedCards = [];
+    selectedTarget = null;
+
+    gameOver = false;
+    actionsUsed = 0;
+
+    trump = SUITS[
+        Math.floor(Math.random() * SUITS.length)
+    ];
+
+    players.forEach(player => drawCards(player, 6));
+
+    document.getElementById("setup").hidden = true;
+    document.getElementById("game").hidden = false;
+    document.getElementById("winnerArea").hidden = true;
+
+    beginTurn();
+}
+
+
+// ========================================
+// KARTEN NACHZIEHEN
+// ========================================
+
+function drawCards(player, amount) {
+    for (let i = 0; i < amount; i++) {
+        if (deck.length === 0) {
+            reshuffleDiscard();
+        }
+
+        if (deck.length === 0) break;
+
+        player.hand.push(deck.pop());
+    }
+}
+
+function reshuffleDiscard() {
+    if (discard.length === 0) return;
+
+    deck = shuffle(discard);
+    discard = [];
+}
+
+
+// ========================================
+// AKTIONEN VERWALTEN
+// ========================================
+
+function hasActionsLeft() {
+    return actionsUsed < MAX_ACTIONS;
+}
+
+function consumeAction() {
+    if (!hasActionsLeft()) {
+        setStatus(
+            "Du hast bereits alle 3 Aktionen verbraucht!"
+        );
+
+        return false;
+    }
+
+    actionsUsed++;
+    return true;
+}
+
+function getActionText() {
+    return `Aktionen: ${actionsUsed} / ${MAX_ACTIONS}`;
+}
+
+
+// ========================================
+// ZUG BEGINNEN
+// ========================================
+
+function beginTurn() {
+    if (gameOver) return;
+
+    const player = players[currentPlayer];
+
+    if (!player || !player.alive) {
+        nextPlayer();
+        return;
+    }
+
+    pendingDefense = null;
+    healingMode = false;
+    discardMode = false;
+    selectedCards = [];
+    selectedTarget = null;
+
+    // Zeitstopp berücksichtigen
+    actionsUsed = Math.min(
+        player.actionsToSkip || 0,
+        MAX_ACTIONS
+    );
+
+    const skipped = actionsUsed;
+    player.actionsToSkip = 0;
+
+    if (player.hand.length < 6) {
+        drawCards(player, 6 - player.hand.length);
+    }
+
+    player.healedThisTurn = false;
+
+    if (skipped > 0) {
+        setStatus(
+            `${player.name} verliert durch Zeitstopp ${skipped} Aktion(en)!`
+        );
+    } else {
+        setStatus(`${player.name} ist am Zug.`);
+    }
+
+    render();
+
+    if (player.isAI) {
+        scheduleAI(runAITurn);
+    }
+}
+
+
+// ========================================
+// NÄCHSTER SPIELER
+// ========================================
+
+function nextPlayer() {
+    if (checkWinner()) return;
+
+    let next = currentPlayer;
+
+    do {
+        next = (next + 1) % players.length;
+    } while (!players[next].alive);
+
+    currentPlayer = next;
+
+    beginTurn();
+}
+
+
+// ========================================
+// KARTEN DARSTELLEN
+// ========================================
+
+function createCardElement(card, callback, selected = false, effectiveLabel = null) {
+    const element = document.createElement("button");
+
+    element.className =
+        `card ${card.color}` +
+        (card.special ? " special-card" : "") +
+        (selected ? " selected" : "");
+
+    const effectiveHTML = effectiveLabel
+        ? `<span class="effective-value">(${escapeHTML(effectiveLabel)})</span>`
+        : "";
+
+    element.innerHTML = `
+        <span class="value">${escapeHTML(card.label)}</span>
+        ${effectiveHTML}
+        <span class="suit">${card.symbol}</span>
+    `;
+
+    element.addEventListener("click", callback);
+
+    return element;
+}
+
+
+// ========================================
+// SPIELER DARSTELLEN & ZIEL-SYNC
+// ========================================
+
+function isValidTargetIndex(index) {
+    return (
+        Number.isInteger(index) &&
+        index >= 0 &&
+        index < players.length &&
+        players[index] &&
+        players[index].alive &&
+        index !== currentPlayer
+    );
+}
+
+function setSelectedTarget(index) {
+    selectedTarget = isValidTargetIndex(index) ? index : null;
+
+    const targetSelect = document.getElementById("targetPlayer");
+    if (targetSelect) {
+        targetSelect.value = selectedTarget !== null ? String(selectedTarget) : "";
+    }
+
+    syncPlayerTargetClasses();
+}
+
+function syncPlayerTargetClasses() {
+    const cards = document.querySelectorAll("#players .player");
+    cards.forEach((el, index) => {
+        const isSelected = index === selectedTarget && isValidTargetIndex(index);
+        el.classList.toggle("target-selected", isSelected);
+        if (el.hasAttribute("aria-pressed")) {
+            el.setAttribute("aria-pressed", String(isSelected));
+        }
+    });
+}
+
+function renderPlayers() {
+    const container = document.getElementById("players");
+    container.innerHTML = "";
+
+    players.forEach((player, index) => {
+        const element = document.createElement("div");
+
+        element.className = "player";
+
+        if (player.alive && index === currentPlayer) {
+            element.classList.add("active");
+        }
+
+        if (!player.alive) {
+            element.classList.add("dead");
+        }
+
+        const isTargetable = player.alive && index !== currentPlayer;
+        if (isTargetable) {
+            element.classList.add("targetable");
+            element.setAttribute("role", "button");
+            element.setAttribute("tabindex", "0");
+            element.setAttribute("aria-pressed", String(index === selectedTarget));
+
+            element.addEventListener("click", () => {
+                if (gameOver || pendingDefense || discardMode) return;
+                setSelectedTarget(index);
+            });
+
+            element.addEventListener("keydown", event => {
+                if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault();
+                    if (gameOver || pendingDefense || discardMode) return;
+                    setSelectedTarget(index);
+                }
+            });
+        }
+
+        if (index === selectedTarget && isTargetable) {
+            element.classList.add("target-selected");
+        }
+
+        const hearts =
+            "♥".repeat(player.lives) +
+            "♡".repeat(MAX_LIVES - player.lives);
+
+        const profileInfo = player.isAI
+            ? (AI_PROFILES[player.aiProfile] || AI_PROFILES.simple)
+            : null;
+
+        const statusBadges = [];
+        if (player.leader && (player.leader.permanent || player.leader.charges > 0)) {
+            const suitInfo = getSuitInfo(player.leader.suit);
+            const symbol = suitInfo ? suitInfo.symbol : "";
+            const chargeLabel = player.leader.permanent
+                ? "dauerhaft"
+                : `(${player.leader.charges} Akt.)`;
+            statusBadges.push(
+                `<span class="effect-status leader-status">👑 ${symbol} +${LEADER_BONUS}<br>${chargeLabel}</span>`
+            );
+        }
+        if ((player.plaguePenalty || 0) > 0) {
+            statusBadges.push(
+                `<span class="effect-status plague-status">☠ Pest<br>(-${player.plaguePenalty})</span>`
+            );
+        }
+        if ((player.actionsToSkip || 0) > 0) {
+            statusBadges.push(
+                `<span class="effect-status timestop-status">⌛ Zeit<br>(-${player.actionsToSkip} Akt.)</span>`
+            );
+        }
+
+        element.innerHTML = `
+            <div class="player-info">
+                <strong>${escapeHTML(player.name)}</strong>
+                <div class="hearts">${hearts}</div>
+                <small>${player.hand.length} Karten</small>
+                <br>
+                <small>${player.alive ? "Im Spiel" : "Ausgeschieden"}</small>
+                <br>
+                <small>${player.isAI ? profileInfo.badge : "👤 Mensch"}</small>
+            </div>
+            ${statusBadges.length > 0 ? `<div class="player-effects">${statusBadges.join("")}</div>` : ""}
+        `;
+
+        container.appendChild(element);
+    });
+}
+
+
+// ========================================
+// HANDKARTEN DARSTELLEN
+// ========================================
+
+function renderHand(player, container, defense = false) {
+    container.innerHTML = "";
+
+    player.hand.forEach(card => {
+        const isSelected = selectedCards.includes(card.id);
+        const effValue = getEffectiveCardValue(card, player, defense, pendingDefense);
+        const effectiveLabel = effValue !== null ? formatEffectiveValue(effValue) : null;
+
+        const element = createCardElement(
+            card,
+            () => {
+                if (defense) {
+                    defend(card);
+                } else if (discardMode) {
+                    discardSelectedCard(card);
+                } else if (healingMode) {
+                    selectHealingCard(card);
+                } else if (card.special) {
+                    playSpecialCard(card);
+                } else {
+                    attack(card);
+                }
+            },
+            isSelected,
+            effectiveLabel
+        );
+
+        container.appendChild(element);
+    });
+}
+
+
+// ========================================
+// SPIELFELD AKTUALISIEREN
+// ========================================
+
+function render() {
+    if (gameOver) return;
+
+    const player = players[currentPlayer];
+
+    document.getElementById("trump").textContent =
+        `${trump.symbol} ${trump.name}`;
+
+    document.getElementById("deckCount").textContent =
+        deck.length;
+
+    renderPlayers();
+
+    document.getElementById("activeTitle").textContent =
+        `${player.name} ist am Zug`;
+
+    document.getElementById("actionInfo").textContent =
+        getActionText();
+
+    const targetSelect =
+        document.getElementById("targetPlayer");
+
+    targetSelect.innerHTML = "";
+
+    const placeholder = document.createElement("option");
+
+    placeholder.value = "";
+    placeholder.textContent = "— Gegner auswählen —";
+    placeholder.disabled = true;
+    placeholder.selected = true;
+
+    targetSelect.appendChild(placeholder);
+
+    targetSelect.setAttribute(
+        "aria-label",
+        "Zielspieler auswählen"
+    );
+
+    let targetLabel =
+        document.getElementById("targetPlayerLabel");
+
+    if (!targetLabel) {
+        targetLabel = document.createElement("label");
+
+        targetLabel.id = "targetPlayerLabel";
+        targetLabel.htmlFor = "targetPlayer";
+
+        targetLabel.textContent =
+            "Zielspieler (für Angriff, Kanone, Pest, Magier, Zeitstopp und Tausch): ";
+
+        targetSelect.parentNode.insertBefore(
+            targetLabel,
+            targetSelect
+        );
+    }
+
+    targetLabel.hidden = false;
+    targetSelect.hidden = false;
+
+    players.forEach((target, index) => {
+        if (target.alive && index !== currentPlayer) {
+            const option = document.createElement("option");
+
+            option.value = index;
+            option.textContent = target.name;
+
+            targetSelect.appendChild(option);
+        }
+    });
+
+    if (!isValidTargetIndex(selectedTarget)) {
+        selectedTarget = null;
+    }
+    targetSelect.value = selectedTarget !== null ? String(selectedTarget) : "";
+    syncPlayerTargetClasses();
+
+    const defenseArea =
+        document.getElementById("defenseArea");
+
+    if (pendingDefense) {
+        defenseArea.hidden = false;
+
+        document.getElementById("actions").hidden = true;
+
+        document.getElementById("handTitle").textContent =
+            "Verteidigung";
+
+        document.getElementById("handHint").textContent =
+            "Wähle eine passende Verteidigungskarte.";
+
+        document.getElementById("hand").innerHTML = "";
+
+        const defender = players[pendingDefense.defender];
+        const bonusText = pendingDefense.attackBonus > 0
+            ? ` (+${pendingDefense.attackBonus} Anführer)`
+            : "";
+
+        document.getElementById("defenseMessage").textContent =
+            `${defender.name}: Verteidige gegen ` +
+            `${pendingDefense.card.label} ` +
+            `${pendingDefense.card.symbol}${bonusText}!`;
+
+        renderHand(
+            defender,
+            document.getElementById("defenseHand"),
+            true
+        );
+
+    } else {
+        defenseArea.hidden = true;
+
+        document.getElementById("actions").hidden = false;
+
+        document.getElementById("handTitle").textContent =
+            `Handkarten von ${player.name}`;
+
+        if (discardMode) {
+            document.getElementById("handHint").textContent =
+                "Schatz: Wähle eine Karte aus, die du abwerfen möchtest.";
+        } else if (healingMode) {
+            document.getElementById("handHint").textContent =
+                "Wähle drei normale Karten derselben Farbe.";
+        } else {
+            document.getElementById("handHint").textContent =
+                "Wähle eine Karte zum Angreifen oder eine Sonderkarte.";
+        }
+
+        renderHand(player, document.getElementById("hand"));
+
+        document.getElementById("healButton").disabled =
+            discardMode ||
+            player.healedThisTurn ||
+            player.lives >= MAX_LIVES ||
+            player.hand.filter(c => !c.special).length < 3 ||
+            !hasActionsLeft();
+
+        document.getElementById("endTurnButton").disabled =
+            discardMode;
+
+        document.getElementById("actionMessage").textContent =
+            discardMode
+                ? "Du musst noch eine Karte abwerfen!"
+                : healingMode
+                    ? `Ausgewählt: ${selectedCards.length} / 3`
+                    : `${getActionText()} – maximal 3 Aktionen pro Zug.`;
+    }
+
+    renderAttacks();
+}
+
+
+// ========================================
+// ANGRIFFE ANZEIGEN
+// ========================================
+
+function renderAttacks() {
+    const area = document.getElementById("attackArea");
+    area.innerHTML = "";
+
+    if (pendingDefense) {
+        const attack = pendingDefense.card;
+        const bonus = pendingDefense.attackBonus || 0;
+
+        const element = document.createElement("div");
+        element.className = "attack";
+
+        element.textContent =
+            `Angriff auf ${players[pendingDefense.defender].name}: ` +
+            `${attack.label} ${attack.symbol}` +
+            (bonus > 0 ? ` (+${bonus})` : "");
+
+        if (pendingDefense.reflected) {
+            element.textContent += " (reflektiert)";
+        }
+
+        area.appendChild(element);
+    }
+}
+
+
+// ========================================
+// ZIELSPIELER PRÜFEN
+// ========================================
+
+function getSelectedTarget() {
+    if (isValidTargetIndex(selectedTarget)) {
+        return selectedTarget;
+    }
+
+    const value =
+        document.getElementById("targetPlayer").value;
+
+    const index = value === "" ? -1 : Number(value);
+
+    return isValidTargetIndex(index) ? index : null;
+}
+
+
+// ========================================
+// ANGREIFEN
+// ========================================
+
+function attack(card) {
+    if (
+        gameOver ||
+        pendingDefense ||
+        healingMode ||
+        discardMode
+    ) return;
+
+    if (card.special) return;
+
+    if (!hasActionsLeft()) {
+        setStatus(
+            "Du hast bereits alle 3 Aktionen verbraucht!"
+        );
+
+        return;
+    }
+
+    const attacker = players[currentPlayer];
+    const targetIndex = getSelectedTarget();
+
+    if (targetIndex === null) {
+        setStatus("Bitte wähle ein gültiges Angriffsziel.");
+        return;
+    }
+
+    if (!consumeAction()) return;
+
+    const attackBonus = getLeaderBonus(attacker, card);
+    tickLeader(attacker);
+
+    removeCard(attacker, card);
+
+    pendingDefense = {
+        attacker: currentPlayer,
+        defender: targetIndex,
+        card: card,
+        attackBonus: attackBonus,
+        penalty: players[targetIndex].plaguePenalty || 0,
+        reflected: false
+    };
+
+    setStatus(
+        `${attacker.name} greift ${players[targetIndex].name} an!` +
+        (attackBonus > 0 ? ` (Anführer +${attackBonus})` : "")
+    );
+
+    render();
+
+    if (players[targetIndex].isAI) {
+        scheduleAI(runAIDefense);
+    }
+}
+
+
+// ========================================
+// SONDERKARTEN AUSWÄHLEN
+// ========================================
+
+function playSpecialCard(card) {
+    if (
+        gameOver ||
+        pendingDefense ||
+        healingMode ||
+        discardMode
+    ) return;
+
+    if (
+        !card.special ||
+        card.effect === "shield" ||
+        card.effect === "mirror"
+    ) {
+        return;
+    }
+
+    if (!hasActionsLeft()) {
+        setStatus(
+            "Du hast bereits alle 3 Aktionen verbraucht!"
+        );
+
+        return;
+    }
+
+    const player = players[currentPlayer];
+
+    const targetEffects = [
+        "cannon",
+        "plague",
+        "magician",
+        "timestop",
+        "swap"
+    ];
+
+    let targetIndex = null;
+
+    if (targetEffects.includes(card.effect)) {
+        targetIndex = getSelectedTarget();
+
+        if (targetIndex === null) {
+            setStatus(
+                "Bitte wähle zuerst einen Zielspieler aus."
+            );
+
+            return;
+        }
+    }
+
+    if (
+        card.effect === "life" &&
+        player.lives >= MAX_LIVES
+    ) {
+        setStatus("Du hast bereits die maximalen 5 Leben!");
+        return;
+    }
+
+    if (!consumeAction()) return;
+
+    removeCard(player, card);
+    discard.push(card);
+
+    switch (card.effect) {
+
+        // ANFÜHRER
+        case "leader":
+            player.leader = {
+                suit: card.suit,
+                charges: LEADER_CHARGES,
+                permanent: false
+            };
+
+            setStatus(
+                `👑 ${player.name} führt den Anführer (${card.symbol} ${card.suit}) ` +
+                `für ${LEADER_CHARGES} Aktionen (+${LEADER_BONUS})!`
+            );
+
+            break;
+
+
+        // EXTRALEBEN
+        case "life":
+            player.lives++;
+
+            setStatus(
+                `${player.name} erhält ein Extraleben!`
+            );
+
+            break;
+
+
+        // KANONE
+        case "cannon": {
+            const target = players[targetIndex];
+
+            const amount = Math.min(2, target.hand.length);
+
+            const randomCards = shuffle(target.hand)
+                .slice(0, amount);
+
+            randomCards.forEach(c => {
+                removeCard(target, c);
+                discard.push(c);
+            });
+
+            setStatus(
+                `${target.name} wurde von der Kanone getroffen ` +
+                `und muss ${amount} Karten ablegen!`
+            );
+
+            break;
+        }
+
+
+        // PHALANX
+        case "phalanx":
+            drawCards(player, 2);
+
+            setStatus(
+                `${player.name} zieht sofort 2 zusätzliche Karten!`
+            );
+
+            break;
+
+
+        // PEST
+        case "plague": {
+            const target = players[targetIndex];
+
+            target.plaguePenalty = Math.max(
+                target.plaguePenalty || 0,
+                2
+            );
+
+            setStatus(
+                `Pest trifft ${target.name}! ` +
+                `Seine Verteidigungskarten sind bei seiner nächsten ` +
+                `Verteidigung um 2 geschwächt.`
+            );
+
+            break;
+        }
+
+
+        // NARR
+        case "joker": {
+            const availableSuits = SUITS.filter(
+                suit => suit.name !== trump.name
+            );
+
+            trump = availableSuits[
+                Math.floor(Math.random() * availableSuits.length)
+            ];
+
+            setStatus(
+                `${player.name} spielt den Narren! ` +
+                `Die neue Trumpffarbe ist ${trump.name} ${trump.symbol}.`
+            );
+
+            break;
+        }
+
+
+        // MAGIER
+        case "magician": {
+            const target = players[targetIndex];
+
+            const oldCards = [...target.hand];
+
+            oldCards.forEach(c => {
+                discard.push(c);
+            });
+
+            target.hand = [];
+
+            drawCards(target, 6);
+
+            setStatus(
+                `Der Magier trifft ${target.name}! ` +
+                `${oldCards.length} Karten wurden abgelegt. ` +
+                `${target.name} zieht 6 neue Karten.`
+            );
+
+            break;
+        }
+
+
+        // BLITZ
+        case "lightning": {
+            let hitPlayers = 0;
+            let lostCards = 0;
+
+            players.forEach((target, index) => {
+                if (
+                    !target.alive ||
+                    index === currentPlayer ||
+                    target.hand.length === 0
+                ) {
+                    return;
+                }
+
+                const randomIndex = Math.floor(
+                    Math.random() * target.hand.length
+                );
+
+                const lostCard = target.hand[randomIndex];
+
+                removeCard(target, lostCard);
+                discard.push(lostCard);
+
+                hitPlayers++;
+                lostCards++;
+            });
+
+            setStatus(
+                `⚡ Der Blitz trifft ${hitPlayers} Gegner! ` +
+                `${lostCards} Karten wurden abgelegt.`
+            );
+
+            break;
+        }
+
+
+        // SCHATZ
+        case "treasure":
+            drawCards(player, 3);
+
+            discardMode = true;
+
+            setStatus(
+                `${player.name} findet einen Schatz! ` +
+                `Drei Karten gezogen. Wähle eine Karte zum Abwerfen.`
+            );
+
+            break;
+
+
+        // ZEITSTOPP
+        case "timestop": {
+            const target = players[targetIndex];
+
+            target.actionsToSkip = Math.min(
+                MAX_ACTIONS,
+                (target.actionsToSkip || 0) + 1
+            );
+
+            setStatus(
+                `⌛ ${target.name} verliert eine Aktion in seinem nächsten Zug!`
+            );
+
+            break;
+        }
+
+
+        // TAUSCH
+        case "swap": {
+            const target = players[targetIndex];
+
+            const oldHand = player.hand;
+
+            player.hand = target.hand;
+            target.hand = oldHand;
+
+            setStatus(
+                `🔄 ${player.name} tauscht seine Hand mit ${target.name}!`
+            );
+
+            break;
+        }
+    }
+
+    // Jede ausgespielte Sonderkarte (außer dem Anführer selbst) zählt als Zug/Aktion
+    if (card.effect !== "leader") {
+        tickLeader(player);
+    }
+
+    checkWinner();
+
+    if (!gameOver) render();
+}
+
+
+// ========================================
+// SCHATZ: KARTE ABWERFEN
+// ========================================
+
+function discardSelectedCard(card) {
+    if (!discardMode || gameOver) return;
+
+    const player = players[currentPlayer];
+
+    if (!player.hand.some(c => c.id === card.id)) {
+        return;
+    }
+
+    removeCard(player, card);
+    discard.push(card);
+
+    discardMode = false;
+
+    setStatus(
+        `${player.name} wirft ${card.label} ab. Der Schatz ist abgeschlossen!`
+    );
+
+    render();
+}
+
+
+// ========================================
+// VERTEIDIGUNG PRÜFEN
+// ========================================
+
+function canDefend(
+    defenseCard,
+    attackCard,
+    penalty = 0,
+    reflected = false,
+    defender = null,
+    attackBonus = 0
+) {
+    // Schild blockiert jeden Angriff
+    if (
+        defenseCard.special &&
+        defenseCard.effect === "shield"
+    ) {
+        return true;
+    }
+
+    // Spiegel reflektiert einen Angriff nur einmal
+    if (
+        defenseCard.special &&
+        defenseCard.effect === "mirror" &&
+        !reflected
+    ) {
+        return true;
+    }
+
+    // Sonderkarten ohne Verteidigungsfunktion können nicht normal verteidigen
+    if (defenseCard.special) {
+        return false;
+    }
+
+    const defenseBonus = getLeaderBonus(defender, defenseCard);
+    const effectiveDefenseValue = defenseCard.value + defenseBonus - penalty;
+    const effectiveAttackValue = attackCard.value + attackBonus;
+
+    const isAttackTrump = !attackCard.special && attackCard.suit === trump.name;
+    const isDefenseTrump = defenseCard.suit === trump.name;
+
+    // Angriff ist Trumpf: nur ein höherer Trumpf kontert
+    if (isAttackTrump) {
+        return isDefenseTrump && effectiveDefenseValue > effectiveAttackValue;
+    }
+
+    // Trumpfkarten können jeden Nicht-Trumpf-Angriff kontern
+    if (isDefenseTrump) {
+        return true;
+    }
+
+    // Gleiche Farbe: höherer Wert gewinnt
+    if (
+        defenseCard.suit === attackCard.suit &&
+        effectiveDefenseValue > effectiveAttackValue
+    ) {
+        return true;
+    }
+
+    return false;
+}
+
+
+// ========================================
+// VERTEIDIGEN
+// ========================================
+
+function defend(card) {
+    if (!pendingDefense) return;
+
+    const defense = pendingDefense;
+    const defender = players[defense.defender];
+
+    const penalty = defense.penalty || 0;
+    const attackBonus = defense.attackBonus || 0;
+
+    if (
+        !canDefend(
+            card,
+            defense.card,
+            penalty,
+            defense.reflected,
+            defender,
+            attackBonus
+        )
+    ) {
+        setStatus(
+            "Diese Karte ist keine gültige Verteidigung!"
+        );
+
+        return;
+    }
+
+    // SPIEGEL
+    if (
+        card.special &&
+        card.effect === "mirror" &&
+        !defense.reflected
+    ) {
+        const oldAttacker = defense.attacker;
+        const oldDefender = defense.defender;
+
+        removeCard(defender, card);
+        discard.push(card);
+
+        if (penalty > 0) {
+            defender.plaguePenalty = 0;
+        }
+
+        tickLeader(defender);
+
+        pendingDefense = {
+            attacker: oldDefender,
+            defender: oldAttacker,
+            card: defense.card,
+            attackBonus: attackBonus,
+            penalty: players[oldAttacker].plaguePenalty || 0,
+            reflected: true
+        };
+
+        setStatus(
+            `🪞 ${defender.name} reflektiert den Angriff zurück auf ` +
+            `${players[oldAttacker].name}!`
+        );
+
+        render();
+
+        if (players[oldAttacker].isAI) {
+            scheduleAI(runAIDefense);
+        }
+
+        return;
+    }
+
+    // Normale Verteidigung oder Schild
+    if (penalty > 0) {
+        defender.plaguePenalty = 0;
+    }
+
+    tickLeader(defender);
+
+    removeCard(defender, card);
+
+    discard.push(defense.card);
+    discard.push(card);
+
+    pendingDefense = null;
+
+    setStatus(
+        card.effect === "shield"
+            ? `${defender.name} blockt den Angriff mit dem Schild!`
+            : `${defender.name} hat erfolgreich verteidigt!`
+    );
+
+    checkWinner();
+
+    if (!gameOver) {
+        render();
+
+        const activePlayer = players[currentPlayer];
+        if (activePlayer && activePlayer.alive && activePlayer.isAI) {
+            scheduleAI(runAITurn);
+        }
+    }
+}
+
+
+// ========================================
+// ANGRIFF NICHT ABWEHREN
+// ========================================
+
+document.getElementById("giveUpButton")
+    .addEventListener("click", giveUp);
+
+function giveUp() {
+    if (!pendingDefense) return;
+
+    const defense = pendingDefense;
+    const defender = players[defense.defender];
+
+    defender.lives--;
+    tickLeader(defender);
+
+    discard.push(defense.card);
+
+    pendingDefense = null;
+
+    if (defense.penalty > 0) {
+        defender.plaguePenalty = 0;
+    }
+
+    setStatus(`${defender.name} verliert ein Leben!`);
+
+    if (defender.lives <= 0) {
+        defender.lives = 0;
+        eliminatePlayer(defender);
+    }
+
+    checkWinner();
+
+    if (!gameOver) {
+        render();
+
+        const activePlayer = players[currentPlayer];
+        if (activePlayer && activePlayer.alive && activePlayer.isAI) {
+            scheduleAI(runAITurn);
+        }
+    }
+}
+
+
+// ========================================
+// HEILUNG STARTEN
+// ========================================
+
+document.getElementById("healButton")
+    .addEventListener("click", startHealing);
+
+function startHealing() {
+    const player = players[currentPlayer];
+
+    if (
+        discardMode ||
+        player.healedThisTurn ||
+        player.lives >= MAX_LIVES ||
+        !hasActionsLeft() ||
+        player.hand.filter(c => !c.special).length < 3
+    ) {
+        return;
+    }
+
+    healingMode = !healingMode;
+    selectedCards = [];
+
+    render();
+}
+
+
+// ========================================
+// HEILUNGSKARTEN AUSWÄHLEN
+// ========================================
+
+function selectHealingCard(card) {
+    const player = players[currentPlayer];
+
+    if (!healingMode || player.healedThisTurn) return;
+
+    if (card.special) {
+        setStatus(
+            "Sonderkarten können nicht zur Heilung verwendet werden!"
+        );
+
+        return;
+    }
+
+    const alreadySelected =
+        selectedCards.includes(card.id);
+
+    if (alreadySelected) {
+        selectedCards = selectedCards.filter(
+            id => id !== card.id
+        );
+
+    } else {
+        if (selectedCards.length >= 3) return;
+
+        if (
+            selectedCards.length > 0 &&
+            !selectedCards.every(id => {
+                const selectedCard = player.hand.find(
+                    c => c.id === id
+                );
+
+                return selectedCard &&
+                    selectedCard.suit === card.suit;
+            })
+        ) {
+            setStatus(
+                "Alle drei Karten müssen dieselbe Farbe haben."
+            );
+
+            return;
+        }
+
+        selectedCards.push(card.id);
+    }
+
+    if (selectedCards.length === 3) {
+        completeHealing();
+        return;
+    }
+
+    render();
+}
+
+
+// ========================================
+// HEILUNG ABSCHLIESSEN
+// ========================================
+
+function completeHealing() {
+    const player = players[currentPlayer];
+
+    if (
+        player.healedThisTurn ||
+        player.lives >= MAX_LIVES ||
+        !hasActionsLeft()
+    ) {
+        return;
+    }
+
+    const cards = player.hand.filter(
+        card => selectedCards.includes(card.id)
+    );
+
+    if (
+        cards.length !== 3 ||
+        !cards.every(card =>
+            !card.special &&
+            card.suit === cards[0].suit
+        )
+    ) {
+        return;
+    }
+
+    if (!consumeAction()) return;
+
+    cards.forEach(card => {
+        removeCard(player, card);
+        discard.push(card);
+    });
+
+    player.lives++;
+    tickLeader(player);
+
+    player.healedThisTurn = true;
+
+    healingMode = false;
+    selectedCards = [];
+
+    setStatus(
+        `${player.name} hat sich um ein Leben geheilt!`
+    );
+
+    render();
+}
+
+
+// ========================================
+// ZUG BEENDEN
+// ========================================
+
+document.getElementById("endTurnButton")
+    .addEventListener("click", () => {
+        if (
+            gameOver ||
+            pendingDefense ||
+            discardMode
+        ) return;
+
+        healingMode = false;
+        selectedCards = [];
+
+        nextPlayer();
+    });
+
+
+// ========================================
+// KARTE ENTFERNEN
+// ========================================
+
+function removeCard(player, card) {
+    player.hand = player.hand.filter(
+        c => c.id !== card.id
+    );
+}
+
+
+// ========================================
+// SPIELER AUSSCHALTEN
+// ========================================
+
+function eliminatePlayer(player) {
+    player.alive = false;
+    player.leader = null;
+
+    discard.push(...player.hand);
+    player.hand = [];
+
+    setStatus(`${player.name} ist ausgeschieden!`);
+}
+
+
+// ========================================
+// GEWINNER ERMITTELN
+// ========================================
+
+function checkWinner() {
+    const alivePlayers = players.filter(
+        player => player.alive
+    );
+
+    if (alivePlayers.length <= 1) {
+        gameOver = true;
+
+        document.getElementById("actions").hidden = true;
+        document.getElementById("defenseArea").hidden = true;
+        document.getElementById("winnerArea").hidden = false;
+
+        document.getElementById("winnerMessage").textContent =
+            alivePlayers.length === 1
+                ? `🏆 ${alivePlayers[0].name} hat gewonnen!`
+                : "Unentschieden!";
+
+        renderPlayers();
+
+        return true;
+    }
+
+    return false;
+}
+
+
+// ========================================
+// KI-PROFILE & ENTSCHEIDUNGSLOGIK
+// ========================================
+
+function getAIProfile(player) {
+    return player.aiProfile || "simple";
+}
+
+function chooseAITarget(player = players[currentPlayer]) {
+    const profile = getAIProfile(player);
+    const targets = players.filter((p, index) => p.alive && index !== currentPlayer);
+    if (targets.length === 0) return null;
+
+    targets.sort((a, b) => {
+        if (profile === "aggressive") {
+            if (a.lives !== b.lives) return a.lives - b.lives;
+            return a.hand.length - b.hand.length;
+        }
+        if (profile === "trickster") {
+            if (b.hand.length !== a.hand.length) return b.hand.length - a.hand.length;
+            return a.lives - b.lives;
+        }
+        if (profile === "opportunist") {
+            const aScore = (MAX_LIVES - a.lives) * 2 + (a.plaguePenalty || 0);
+            const bScore = (MAX_LIVES - b.lives) * 2 + (b.plaguePenalty || 0);
+            if (bScore !== aScore) return bScore - aScore;
+            return a.lives - b.lives;
+        }
+        if (profile === "defensive") {
+            if (b.hand.length !== a.hand.length) return b.hand.length - a.hand.length;
+            return b.lives - a.lives;
+        }
+        // simple
+        if (a.lives !== b.lives) return a.lives - b.lives;
+        return b.hand.length - a.hand.length;
+    });
+
+    return targets[0].id;
+}
+
+function findAIHealingCards(player) {
+    const profile = getAIProfile(player);
+    const candidates = [];
+
+    for (const suit of SUITS) {
+        const cards = player.hand
+            .filter(card => !card.special && card.suit === suit.name)
+            .sort((a, b) => a.value - b.value);
+
+        if (cards.length >= 3) {
+            candidates.push(cards.slice(0, 3));
+        }
+    }
+
+    if (candidates.length === 0) return null;
+
+    if (profile === "defensive") {
+        candidates.sort((a, b) => {
+            const aTrump = a[0].suit === trump.name ? 1 : 0;
+            const bTrump = b[0].suit === trump.name ? 1 : 0;
+            if (aTrump !== bTrump) return aTrump - bTrump;
+            const sumA = a.reduce((acc, c) => acc + c.value, 0);
+            const sumB = b.reduce((acc, c) => acc + c.value, 0);
+            return sumA - sumB;
+        });
+    }
+
+    return candidates[0];
+}
+
+function getHealThreshold(player) {
+    switch (getAIProfile(player)) {
+        case "defensive": return 4;
+        case "aggressive": return 2;
+        case "opportunist": return 3;
+        case "trickster": return 2;
+        default: return 3;
+    }
+}
+
+function aiHeal(player) {
+    const cards = findAIHealingCards(player);
+
+    if (
+        !cards ||
+        player.lives >= MAX_LIVES ||
+        player.healedThisTurn ||
+        !hasActionsLeft()
+    ) {
+        return false;
+    }
+
+    if (!consumeAction()) return false;
+
+    cards.forEach(card => {
+        removeCard(player, card);
+        discard.push(card);
+    });
+
+    player.lives++;
+    tickLeader(player);
+    player.healedThisTurn = true;
+
+    setStatus(`${player.name} heilt sich um ein Leben!`);
+
+    render();
+
+    return true;
+}
+
+function chooseAILeaderCard(player) {
+    const leaders = player.hand.filter(c => c.effect === "leader");
+    if (leaders.length === 0) return null;
+
+    const counts = {};
+    player.hand.forEach(c => {
+        if (!c.special && c.suit) {
+            counts[c.suit] = (counts[c.suit] || 0) + 1;
+        }
+    });
+
+    leaders.sort((a, b) => {
+        const aScore = (counts[a.suit] || 0) + (a.suit === trump.name ? 3 : 0);
+        const bScore = (counts[b.suit] || 0) + (b.suit === trump.name ? 3 : 0);
+        return bScore - aScore;
+    });
+
+    return leaders[0];
+}
+
+function chooseAISpecialCard(player) {
+    const profile = getAIProfile(player);
+    const cards = player.hand;
+    const target = chooseAITarget(player);
+    const byEffect = effect => cards.find(c => c.effect === effect);
+
+    if (profile === "simple") {
+        if (player.lives < MAX_LIVES && byEffect("life")) return byEffect("life");
+        const leader = chooseAILeaderCard(player);
+        if (leader) return leader;
+        if (target !== null) {
+            for (const eff of ["magician", "cannon", "lightning", "timestop", "swap", "plague"]) {
+                if (byEffect(eff)) return byEffect(eff);
+            }
+        }
+        if (player.hand.length <= 7 && byEffect("treasure")) return byEffect("treasure");
+        if (player.hand.length <= 6 && byEffect("phalanx")) return byEffect("phalanx");
+        if (byEffect("joker")) return byEffect("joker");
+        return null;
+    }
+
+    const priorities = {
+        aggressive: ["leader", "cannon", "lightning", "plague", "life", "magician", "timestop", "swap", "phalanx", "treasure", "joker"],
+        defensive: ["life", "leader", "phalanx", "treasure", "joker", "timestop", "plague", "magician", "swap", "cannon", "lightning"],
+        trickster: ["swap", "joker", "timestop", "magician", "leader", "plague", "treasure", "lightning", "life", "phalanx", "cannon"],
+        opportunist: ["life", "leader", "treasure", "phalanx", "cannon", "plague", "lightning", "swap", "timestop", "magician", "joker"]
+    }[profile];
+
+    for (const eff of priorities) {
+        if (eff === "leader") {
+            const leader = chooseAILeaderCard(player);
+            if (leader) return leader;
+            continue;
+        }
+
+        const card = byEffect(eff);
+        if (!card) continue;
+
+        if (eff === "life" && player.lives >= MAX_LIVES) continue;
+        if (eff === "treasure" && player.hand.length > 7) continue;
+        if (eff === "phalanx" && player.hand.length > 6) continue;
+        if (["cannon", "plague", "magician", "timestop", "swap"].includes(eff) && target === null) continue;
+
+        if (profile === "trickster" && eff === "swap" && target !== null) {
+            const enemy = players[target];
+            if (enemy.hand.length <= player.hand.length) continue;
+        }
+
+        return card;
+    }
+
+    return null;
+}
+
+function aiDiscardTreasureCard(player) {
+    if (!discardMode || !player.hand.length) return;
+
+    const profile = getAIProfile(player);
+    const sorted = [...player.hand].sort((a, b) => {
+        if (profile === "defensive") {
+            const aKeep = (a.effect === "shield" || a.effect === "mirror" || a.effect === "leader") ? 100 : 0;
+            const bKeep = (b.effect === "shield" || b.effect === "mirror" || b.effect === "leader") ? 100 : 0;
+            if (aKeep !== bKeep) return bKeep - aKeep;
+        }
+        if (a.special !== b.special) return a.special ? 1 : -1;
+        return a.value - b.value;
+    });
+
+    discardSelectedCard(sorted[0]);
+}
+
+function chooseAIAttackCard(player) {
+    const profile = getAIProfile(player);
+    const normalCards = player.hand.filter(card => !card.special);
+    if (normalCards.length === 0) return null;
+
+    const nonTrump = normalCards.filter(c => c.suit !== trump.name);
+    const pool = (profile === "defensive" && nonTrump.length > 0) ? nonTrump : normalCards;
+
+    pool.sort((a, b) => {
+        const aLeader = getLeaderBonus(player, a);
+        const bLeader = getLeaderBonus(player, b);
+        if (profile === "trickster") {
+            return (a.value + aLeader) - (b.value + bLeader);
+        }
+        return (b.value + bLeader) - (a.value + aLeader);
+    });
+
+    return pool[0];
+}
+
+function runAITurn() {
+    if (gameOver || pendingDefense) return;
+
+    const player = players[currentPlayer];
+    if (!player || !player.alive || !player.isAI) return;
+
+    if (discardMode) {
+        aiDiscardTreasureCard(player);
+        if (!gameOver) scheduleAI(runAITurn);
+        return;
+    }
+
+    if (!hasActionsLeft()) {
+        setStatus(`${player.name} beendet seinen Zug.`);
+        nextPlayer();
+        return;
+    }
+
+    if (player.lives <= getHealThreshold(player) && !player.healedThisTurn) {
+        if (aiHeal(player)) {
+            scheduleAI(runAITurn);
+            return;
+        }
+    }
+
+    const special = chooseAISpecialCard(player);
+    if (special) {
+        const target = chooseAITarget(player);
+        const targetEffects = ["cannon", "plague", "magician", "timestop", "swap"];
+
+        if (targetEffects.includes(special.effect)) {
+            if (target === null) {
+                nextPlayer();
+                return;
+            }
+            setSelectedTarget(target);
+        }
+
+        playSpecialCard(special);
+        if (!gameOver && !pendingDefense) {
+            scheduleAI(runAITurn);
+        }
+        return;
+    }
+
+    const attackCard = chooseAIAttackCard(player);
+    const target = chooseAITarget(player);
+
+    if (attackCard && target !== null) {
+        setSelectedTarget(target);
+        attack(attackCard);
+        return;
+    }
+
+    setStatus(`${player.name} beendet seinen Zug.`);
+    nextPlayer();
+}
+
+function runAIDefense() {
+    if (!pendingDefense || gameOver) return;
+
+    const defender = players[pendingDefense.defender];
+    if (!defender || !defender.isAI) return;
+
+    const profile = getAIProfile(defender);
+    const penalty = pendingDefense.penalty || 0;
+    const attackBonus = pendingDefense.attackBonus || 0;
+    const validCards = defender.hand.filter(card =>
+        canDefend(card, pendingDefense.card, penalty, pendingDefense.reflected, defender, attackBonus)
+    );
+
+    if (validCards.length === 0) {
+        giveUp();
+        return;
+    }
+
+    // Festung lässt bei 4+ Leben schwache Angriffe durch, wenn nur Sonderkarten kontern könnten
+    if (profile === "defensive" && defender.lives >= 4 && pendingDefense.card.value <= 4) {
+        const onlySpecials = validCards.every(c => c.special);
+        if (onlySpecials) {
+            giveUp();
+            return;
+        }
+    }
+
+    validCards.sort((a, b) => {
+        const score = card => {
+            if (card.special && card.effect === "mirror") {
+                return profile === "trickster" ? 1 : 90;
+            }
+            if (card.special && card.effect === "shield") {
+                return profile === "defensive" ? 95 : 70;
+            }
+            const isTrump = card.suit === trump.name;
+            if (profile === "defensive" && isTrump) return 80 + card.value;
+            return (isTrump ? 50 : 0) + card.value;
+        };
+        return score(a) - score(b);
+    });
+
+    defend(validCards[0]);
+}
+
+
+// ========================================
+// STATUSMELDUNGEN
+// ========================================
+
+function setStatus(message) {
+    document.getElementById("status").textContent = message;
+}
+
+
+// ========================================
+// NAMEN SICHER DARSTELLEN
+// ========================================
+
+function escapeHTML(value) {
+    return String(value).replace(/[&<>"']/g, char => ({
+        "&": "&amp;",
+        "<": "&lt;",
+        ">": "&gt;",
+        '"': "&quot;",
+        "'": "&#39;"
+    })[char]);
+}
