@@ -1,0 +1,1329 @@
+/* =========================================
+   CARD BATTLE - PREMIUM DESIGN
+   ========================================= */
+
+@import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600;700;800&family=Inter:wght@400;500;600;700;800&display=swap');
+
+:root {
+    --background: #101714;
+    --table: #173c30;
+    --table-light: #20513e;
+    --gold: #d7b56d;
+    --gold-light: #f1d99c;
+    --text: #f4eddd;
+    --muted: #a7b5aa;
+    --panel: #1b2822;
+    --red: #d94d55;
+    --green: #4baf79;
+}
+
+*, *::before, *::after {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    min-height: 100vh;
+    padding: 25px;
+    color: var(--text);
+    font-family: 'Inter', sans-serif;
+
+    background:
+        radial-gradient(ellipse at 50% 30%, #263b2c 0%, transparent 65%),
+        linear-gradient(135deg, #0b100e, #18251d);
+}
+
+/* =========================================
+   HEADER
+   ========================================= */
+
+header {
+    text-align: center;
+    margin: 0 auto 30px;
+}
+
+header h1 {
+    font-family: 'Cinzel', serif;
+    font-size: clamp(30px, 5vw, 48px);
+    letter-spacing: 7px;
+    margin: 0;
+
+    background: linear-gradient(
+        180deg,
+        #fff1bd,
+        #d3a84f,
+        #9e762e
+    );
+
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+
+    filter: drop-shadow(0 3px 8px #0008);
+}
+
+header p {
+    color: var(--muted);
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    font-size: 11px;
+    margin-top: 8px;
+}
+
+/* =========================================
+   MAIN LAYOUT
+   ========================================= */
+
+main {
+    max-width: 1250px;
+    margin: auto;
+}
+
+.panel {
+    background: linear-gradient(
+        145deg,
+        rgba(35, 51, 42, 0.96),
+        rgba(22, 34, 28, 0.98)
+    );
+
+    border: 1px solid rgba(215, 181, 109, 0.25);
+    border-radius: 16px;
+    padding: 22px;
+    margin-bottom: 20px;
+
+    box-shadow:
+        0 10px 30px #0004,
+        inset 0 1px 0 #ffffff08;
+}
+
+h2 {
+    font-family: 'Cinzel', serif;
+    font-size: 19px;
+    font-weight: 600;
+    color: var(--gold-light);
+    margin-top: 0;
+    letter-spacing: 1px;
+}
+
+label {
+    color: var(--muted);
+    font-size: 13px;
+    display: block;
+    margin-top: 12px;
+}
+
+/* =========================================
+   BUTTONS
+   ========================================= */
+
+button {
+    border: 1px solid #f1d99c;
+    border-radius: 9px;
+    padding: 12px 20px;
+
+    color: #242016;
+    background: linear-gradient(
+        135deg,
+        #f0d99b,
+        #c69b4c
+    );
+
+    font-family: 'Inter', sans-serif;
+    font-size: 13px;
+    font-weight: 800;
+
+    cursor: pointer;
+
+    box-shadow:
+        0 4px 12px #0004,
+        inset 0 1px 0 #ffffff80;
+
+    transition: all 0.2s ease;
+}
+
+button:hover:not(:disabled) {
+    transform: translateY(-3px);
+    filter: brightness(1.13);
+    box-shadow: 0 7px 18px #0006;
+}
+
+button:active:not(:disabled) {
+    transform: translateY(0);
+}
+
+button:disabled {
+    opacity: 0.35;
+    cursor: not-allowed;
+}
+
+button.secondary {
+    background: #344a40;
+    color: var(--text);
+    border-color: #60766a;
+}
+
+button.heal {
+    background: linear-gradient(135deg, #65bd85, #267c50);
+    color: white;
+    border-color: #8ed3a8;
+}
+
+button.danger {
+    background: linear-gradient(135deg, #e36a6a, #a92f3b);
+    color: white;
+    border-color: #ef9999;
+}
+
+/* =========================================
+   INPUTS
+   ========================================= */
+
+select,
+input {
+    width: 100%;
+    padding: 12px 14px;
+    margin: 8px 0;
+
+    border-radius: 8px;
+    border: 1px solid #53675a;
+
+    background: #121d17;
+    color: var(--text);
+
+    font-family: 'Inter', sans-serif;
+    outline: none;
+}
+
+select:focus,
+input:focus {
+    border-color: var(--gold);
+    box-shadow: 0 0 0 3px #d7b56d20;
+}
+
+/* =========================================
+   SETUP SCREEN
+   ========================================= */
+
+#setup {
+    max-width: 480px;
+    margin: 60px auto;
+    padding: 35px;
+    text-align: center;
+
+    background: linear-gradient(
+        145deg,
+        #263b2e,
+        #14221a
+    );
+
+    border: 1px solid var(--gold);
+    border-radius: 20px;
+}
+
+#setup h2 {
+    font-size: 26px;
+    margin-bottom: 25px;
+}
+
+#setup label {
+    text-align: left;
+}
+
+.mode-hint {
+    margin: 4px 0 10px;
+    text-align: left;
+    color: var(--gold-light);
+    font-size: 12px;
+    line-height: 1.4;
+}
+
+.custom-specials-panel {
+    margin: 10px 0 14px;
+    padding: 10px 12px;
+    border: 1px solid rgba(215, 181, 109, 0.35);
+    border-radius: 10px;
+    background: rgba(12, 20, 16, 0.55);
+    text-align: left;
+}
+
+.custom-specials-panel > label {
+    margin-top: 0;
+    margin-bottom: 8px;
+    color: var(--gold-light);
+    font-weight: 700;
+}
+
+.custom-cards-grid {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px 10px;
+}
+
+@media (max-width: 650px) {
+    .custom-cards-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 420px) {
+    .custom-cards-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+.custom-card-option {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    color: var(--text);
+    cursor: pointer;
+    margin: 0;
+}
+
+.custom-card-option input[type="checkbox"] {
+    width: auto;
+    margin: 0;
+    cursor: pointer;
+}
+
+#startButton {
+    width: 100%;
+    margin-top: 20px;
+    padding: 16px;
+    font-size: 15px;
+    letter-spacing: 1px;
+}
+
+/* =========================================
+   TOP BAR / TRUMP
+   ========================================= */
+
+.top-bar {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 20px;
+
+    background: linear-gradient(
+        90deg,
+        #263c30,
+        #1a2a21
+    );
+
+    padding: 18px 25px;
+    margin-bottom: 20px;
+
+    border: 1px solid var(--gold);
+    border-radius: 12px;
+
+    box-shadow: 0 5px 20px #0004;
+}
+
+.top-bar span {
+    color: var(--muted);
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 1px;
+}
+
+.top-bar strong {
+    color: var(--gold-light);
+    font-family: 'Cinzel', serif;
+    font-size: 20px;
+    margin-left: 8px;
+}
+
+/* =========================================
+   PLAYER CARDS
+   ========================================= */
+
+.players {
+    display: grid;
+    grid-template-columns: repeat(
+        auto-fit,
+        minmax(155px, 1fr)
+    );
+    gap: 12px;
+}
+
+.player {
+    position: relative;
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 17px;
+
+    background: linear-gradient(
+        145deg,
+        #30473a,
+        #1d3025
+    );
+
+    border: 1px solid #506657;
+    border-radius: 12px;
+
+    transition: all 0.25s ease;
+}
+
+.player-info {
+    min-width: 0;
+    flex: 1;
+}
+
+.player-effects {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    flex-shrink: 0;
+    max-width: 74px;
+}
+
+.player strong {
+    display: block;
+    font-size: 14px;
+    margin-bottom: 10px;
+    color: var(--text);
+}
+
+.player.active {
+    border: 2px solid var(--gold);
+    background: linear-gradient(
+        145deg,
+        #49603d,
+        #263b2c
+    );
+
+    box-shadow:
+        0 0 15px #d7b56d35,
+        inset 0 0 15px #d7b56d10;
+}
+
+.player.active::after {
+    content: "AM ZUG";
+    position: absolute;
+    left: 9px;
+    bottom: 6px;
+    display: block;
+    color: var(--gold-light);
+    font-size: 9px;
+    font-weight: 800;
+    letter-spacing: 2px;
+    margin-top: 0;
+}
+
+.player.targetable {
+    cursor: pointer;
+}
+
+.player.targetable:hover:not(.active):not(.dead) {
+    border-color: #7cc4ff;
+    transform: translateY(-2px);
+}
+
+.player.target-selected {
+    border: 2px solid #4da6ff;
+    background: linear-gradient(
+        145deg,
+        #234866,
+        #162a3d
+    );
+    box-shadow:
+        0 0 16px rgba(77, 166, 255, 0.45),
+        inset 0 0 12px rgba(77, 166, 255, 0.16);
+}
+
+.player.active.target-selected {
+    box-shadow:
+        0 0 0 2px #4da6ff,
+        0 0 18px rgba(77, 166, 255, 0.5);
+}
+
+.player.dead {
+    opacity: 0.3;
+    filter: grayscale(1);
+}
+
+.hearts {
+    color: var(--red);
+    font-size: 18px;
+    letter-spacing: 3px;
+    margin-bottom: 8px;
+}
+
+.player small {
+    color: var(--muted);
+    font-size: 11px;
+}
+
+/* =========================================
+   PLAYING TABLE
+   ========================================= */
+
+.table-area {
+    min-height: 190px;
+    text-align: center;
+
+    background:
+        radial-gradient(
+            ellipse at center,
+            #286045,
+            #173d30 65%,
+            #10271e
+        );
+
+    border: 2px solid #947b49;
+
+    box-shadow:
+        inset 0 0 60px #06170e88,
+        0 8px 25px #0005;
+}
+
+.table-area h2 {
+    color: var(--gold-light);
+}
+
+#status {
+    color: #f6dfaa;
+    font-size: 14px;
+    font-weight: 600;
+    margin: 18px 0;
+}
+
+#attackArea {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 14px;
+    margin-top: 20px;
+}
+
+.attack {
+    background: #14271e;
+    border: 1px solid var(--gold);
+    border-radius: 10px;
+    padding: 13px 20px;
+    color: var(--gold-light);
+    font-weight: 600;
+}
+
+/* =========================================
+   PLAYING CARDS
+   ========================================= */
+
+.hand {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: flex-end;
+    gap: 12px;
+
+    min-height: 145px;
+    padding: 20px 5px;
+}
+
+.card {
+    position: relative;
+
+    width: 82px;
+    height: 120px;
+
+    padding: 8px;
+
+    background: linear-gradient(
+        145deg,
+        #fffefa,
+        #e9e3d6
+    );
+
+    border: 2px solid #d6cdb9;
+    border-radius: 10px;
+
+    color: #172019;
+
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+
+    box-shadow:
+        0 5px 12px #0006,
+        inset 0 0 0 2px #ffffff90;
+
+    transition: all 0.2s ease;
+}
+
+.card.red {
+    color: #c5303c;
+}
+
+.card.black {
+    color: #202c29;
+}
+
+.card .value {
+    font-family: 'Cinzel', serif;
+    font-size: 28px;
+    font-weight: 700;
+}
+
+.card .effective-value {
+    font-family: 'Inter', sans-serif;
+    font-size: 11px;
+    font-weight: 700;
+    line-height: 1;
+    opacity: 0.85;
+    margin-top: -2px;
+    margin-bottom: 2px;
+}
+
+.card .suit {
+    font-size: 32px;
+}
+
+.card:hover:not(:disabled) {
+    transform: translateY(-12px) scale(1.05);
+    box-shadow: 0 12px 25px #0008;
+    z-index: 2;
+}
+
+.card.selected {
+    transform: translateY(-15px);
+    border: 3px solid var(--gold);
+    box-shadow: 0 0 15px #d7b56d90;
+}
+
+.card:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+/* =========================================
+   ACTION AREA
+   ========================================= */
+
+#actions {
+    border-color: #6a805f;
+}
+
+#activeTitle {
+    color: var(--gold-light);
+    font-size: 22px;
+}
+
+.action-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 15px;
+}
+
+.action-buttons button {
+    flex: 1;
+    min-width: 140px;
+}
+
+#actionMessage {
+    color: var(--gold-light);
+    font-size: 12px;
+    margin-top: 15px;
+}
+
+/* =========================================
+   DEFENSE
+   ========================================= */
+
+#defenseArea {
+    border: 2px solid var(--red);
+    background: linear-gradient(
+        145deg,
+        #382425,
+        #251b1c
+    );
+
+    animation: defensePulse 2s infinite;
+}
+
+#defenseArea h2 {
+    color: #ff8585;
+}
+
+#defenseMessage {
+    color: #ffd1d1;
+    font-weight: 600;
+    line-height: 1.6;
+}
+
+@keyframes defensePulse {
+    0%, 100% {
+        box-shadow: 0 0 8px #d94d5520;
+    }
+    50% {
+        box-shadow: 0 0 22px #d94d5550;
+    }
+}
+
+/* =========================================
+   WINNER
+   ========================================= */
+
+#winnerArea {
+    text-align: center;
+    border: 2px solid var(--gold);
+
+    background: radial-gradient(
+        ellipse at center,
+        #3a5235,
+        #17291e
+    );
+
+    padding: 45px 20px;
+}
+
+#winnerMessage {
+    font-family: 'Cinzel', serif;
+    font-size: clamp(24px, 5vw, 38px);
+    color: var(--gold-light);
+    margin-bottom: 25px;
+}
+
+/* =========================================
+   TEXT AND FOOTER
+   ========================================= */
+
+.hint {
+    color: var(--muted);
+    font-size: 12px;
+}
+
+footer {
+    text-align: center;
+    padding: 25px;
+    color: #819087;
+    font-size: 11px;
+    letter-spacing: 2px;
+}
+
+[hidden] {
+    display: none !important;
+}
+
+/* =========================================
+   MOBILE
+   ========================================= */
+
+@media (max-width: 650px) {
+    body {
+        padding: 10px;
+    }
+
+    header h1 {
+        letter-spacing: 3px;
+    }
+
+    .panel {
+        padding: 15px;
+    }
+
+    .top-bar {
+        padding: 14px;
+    }
+
+    .players {
+        grid-template-columns: repeat(2, 1fr);
+    }
+
+    .card {
+        width: 65px;
+        height: 100px;
+    }
+
+    .card .value {
+        font-size: 23px;
+    }
+
+    .card .suit {
+        font-size: 26px;
+    }
+
+    .hand {
+        gap: 7px;
+    }
+
+    .action-buttons {
+        flex-direction: column;
+    }
+
+    .action-buttons button {
+        width: 100%;
+    }
+}
+
+/* =========================================
+   FULLSCREEN GAME LAYOUT
+   ========================================= */
+
+html, body {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    margin: 0;
+    overflow: hidden;
+}
+
+body {
+    padding: 10px 20px;
+    display: flex;
+    flex-direction: column;
+}
+
+header {
+    flex-shrink: 0;
+    margin: 0 0 8px;
+}
+
+header h1 {
+    font-size: 27px;
+    letter-spacing: 4px;
+}
+
+header p {
+    margin: 3px 0;
+    font-size: 9px;
+}
+
+main {
+    width: 100%;
+    max-width: 1500px;
+    margin: 0 auto;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+}
+
+#game {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+#game[hidden] {
+    display: none;
+}
+
+/* Oberer Bereich */
+
+.top-bar {
+    flex-shrink: 0;
+    margin: 0;
+    padding: 9px 16px;
+}
+
+/* Spieler */
+
+#game > .panel:nth-of-type(1) {
+    flex-shrink: 0;
+    margin: 0;
+    padding: 10px 15px;
+}
+
+#game > .panel:nth-of-type(1) h2 {
+    display: none;
+}
+
+.players {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 8px;
+}
+
+.player {
+    padding: 9px;
+}
+
+.player.active {
+    padding-bottom: 20px;
+}
+
+.player strong {
+    margin-bottom: 4px;
+    font-size: 12px;
+}
+
+.hearts {
+    margin-bottom: 3px;
+    font-size: 15px;
+}
+
+.player.active::after {
+    margin-top: 0;
+}
+
+/* Spielfeldmitte */
+
+.table-area {
+    flex: 1;
+    min-height: 100px;
+    margin: 0;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+}
+
+.table-area h2 {
+    margin: 0;
+    font-size: 15px;
+}
+
+#status {
+    margin: 7px;
+    font-size: 12px;
+}
+
+/* Aktionen */
+
+#actions {
+    flex-shrink: 0;
+    margin: 0;
+    padding: 10px 15px;
+}
+
+#actions h2 {
+    font-size: 15px;
+    margin-bottom: 5px;
+}
+
+#actions label {
+    display: inline-block;
+    margin-right: 8px;
+}
+
+#targetPlayer {
+    display: inline-block;
+    width: auto;
+    min-width: 150px;
+    margin: 3px;
+    padding: 8px;
+}
+
+.action-buttons {
+    display: inline-flex;
+    margin: 0 0 0 10px;
+}
+
+.action-buttons button {
+    padding: 9px 16px;
+}
+
+#actionMessage {
+    display: inline-block;
+    margin: 0 0 0 10px;
+}
+
+/* Handkarten */
+
+#game > .panel:last-of-type {
+    flex-shrink: 0;
+    margin: 0;
+    padding: 8px 12px;
+}
+
+#handTitle {
+    font-size: 14px;
+    margin-bottom: 0;
+}
+
+#handHint {
+    display: none;
+}
+
+.hand {
+    min-height: 0;
+    padding: 7px;
+    gap: 9px;
+}
+
+.card {
+    width: 67px;
+    height: 95px;
+    flex-shrink: 0;
+}
+
+.card .value {
+    font-size: 23px;
+}
+
+.card .suit {
+    font-size: 26px;
+}
+
+/* Verteidigung */
+
+#defenseArea {
+    flex-shrink: 0;
+    margin: 0;
+    padding: 10px;
+}
+
+#defenseArea h2 {
+    font-size: 15px;
+    margin-bottom: 5px;
+}
+
+#defenseMessage {
+    margin: 5px;
+    font-size: 12px;
+}
+
+#defenseArea .hand {
+    padding: 5px;
+}
+
+#defenseArea .card {
+    width: 60px;
+    height: 82px;
+}
+
+#giveUpButton {
+    padding: 8px 15px;
+}
+
+/* Footer ausblenden */
+
+footer {
+    display: none;
+}
+
+/* =========================================
+   KLEINE BILDSCHIRME
+   ========================================= */
+
+@media (max-width: 1100px) {
+    .players {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+@media (max-width: 800px) {
+    body {
+        padding: 5px;
+    }
+
+    header h1 {
+        font-size: 20px;
+    }
+
+    .players {
+        grid-template-columns: repeat(3, 1fr);
+    }
+
+    .player {
+        padding: 6px;
+    }
+
+    .player.active {
+        padding-bottom: 18px;
+    }
+
+    .player-effects {
+        max-width: 62px;
+    }
+
+    .player strong {
+        font-size: 10px;
+    }
+
+    .hearts {
+        font-size: 12px;
+        letter-spacing: 1px;
+    }
+
+    .card {
+        width: 48px;
+        height: 72px;
+    }
+
+    .card .value {
+        font-size: 17px;
+    }
+
+    .card .effective-value {
+        font-size: 9px;
+    }
+
+    .card .suit {
+        font-size: 20px;
+    }
+
+    .hand {
+        gap: 4px;
+    }
+
+    .action-buttons {
+        display: flex;
+        margin: 5px 0;
+    }
+
+    .action-buttons button {
+        min-width: 0;
+        padding: 8px;
+        font-size: 11px;
+    }
+}
+
+/* Kleine Bildschirmhöhe */
+
+@media (max-height: 700px) {
+    header h1 {
+        font-size: 20px;
+    }
+
+    header {
+        margin-bottom: 3px;
+    }
+
+    .panel {
+        padding: 8px;
+    }
+
+    .card {
+        height: 75px;
+        width: 54px;
+    }
+
+    .card .effective-value {
+        font-size: 8.5px;
+    }
+
+    .hand {
+        padding: 4px;
+    }
+
+    .players .player {
+        padding: 5px;
+    }
+}
+
+/* =========================================
+   SONDERKARTEN
+   ========================================= */
+
+.card.special-card {
+    background: linear-gradient(
+        145deg,
+        #f4e4b7,
+        #c6a45e
+    );
+
+    border: 2px solid #f5d58b;
+    color: #38291a;
+    padding: 6px 4px;
+    gap: 4px;
+    overflow: hidden;
+
+    box-shadow:
+        0 5px 15px #0007,
+        inset 0 0 0 2px #fff5;
+}
+
+.card.special-card .value {
+    font-family: 'Cinzel', serif;
+    font-size: clamp(9.5px, 1vw, 11.5px);
+    font-weight: 700;
+    text-align: center;
+    line-height: 1.1;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    hyphens: auto;
+}
+
+.card.special-card .suit {
+    font-size: 26px;
+    line-height: 1;
+}
+
+.card.special-card:hover {
+    box-shadow:
+        0 0 18px #e5bf69a0,
+        0 10px 20px #0007;
+}
+
+.card.special-card.selected {
+    border: 3px solid #fff0a5;
+}
+
+@media (max-width: 800px) {
+    .card.special-card .value {
+        font-size: 8.5px;
+        line-height: 1.05;
+    }
+
+    .card.special-card .suit {
+        font-size: 18px;
+    }
+}
+
+@media (max-height: 700px) {
+    .card.special-card .value {
+        font-size: 8.5px;
+    }
+
+    .card.special-card .suit {
+        font-size: 17px;
+    }
+}
+
+#actionInfo {
+    color: #e4c47d;
+    font-size: 12px;
+    font-weight: bold;
+    margin: 5px 0;
+}
+
+/* =====================================
+   SPIELERAUSWAHL – 2-SPALTEN-LAYOUT
+   ===================================== */
+
+#playerNames {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px 18px;
+    width: 100%;
+    box-sizing: border-box;
+}
+
+#playerNames > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+    margin-bottom: 0 !important;
+}
+
+#playerNames input,
+#playerNames select {
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    margin: 0;
+}
+
+#playerNames input {
+    padding: 9px;
+}
+
+#playerNames select {
+    padding: 9px;
+}
+
+/* Spielerauswahl kompakter gestalten */
+#setup {
+    max-width: 850px;
+    width: 95%;
+    margin-left: auto;
+    margin-right: auto;
+    box-sizing: border-box;
+}
+
+#setup h1,
+#setup h2 {
+    margin-top: 8px;
+    margin-bottom: 12px;
+}
+
+/* Auf sehr kleinen Bildschirmen untereinander */
+@media (max-width: 420px) {
+    #playerNames {
+        grid-template-columns: 1fr;
+    }
+}
+
+/* Kompaktes KI-Einstellungsmenü */
+
+.ai-settings {
+    display: inline-block;
+    margin: 4px 0 8px;
+    padding: 5px 10px;
+    border: 1px solid #8885;
+    border-radius: 8px;
+    background: rgba(128, 128, 128, 0.08);
+}
+
+.ai-settings summary {
+    cursor: pointer;
+    font-size: 0.85rem;
+    font-weight: bold;
+    padding: 2px;
+}
+
+.ai-settings-content {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    margin-top: 8px;
+    min-width: 190px;
+}
+
+.ai-settings-content label,
+.ai-settings-content strong {
+    font-size: 0.8rem;
+}
+
+.ai-settings-content input[type="range"] {
+    width: 100%;
+    margin: 2px 0;
+}
+
+/* ========================================
+   AKTIVE SONDERKARTEN-EFFEKTE (BANNER)
+======================================== */
+
+.effect-status {
+    display: block;
+    margin-top: 8px;
+    padding: 7px 9px;
+    border-radius: 6px;
+    font-size: 0.8rem;
+    font-weight: bold;
+    line-height: 1.4;
+}
+
+.player .effect-status {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    margin-top: 0;
+    padding: 2px 4px;
+    font-size: 0.64rem;
+    font-weight: bold;
+    line-height: 1.15;
+    text-align: center;
+    white-space: normal;
+    word-break: break-word;
+}
+
+.leader-status {
+    background: linear-gradient(135deg, #0da40a, #0da40a);
+    color: #2b1d00;
+    border: 1px solid #f7df8b;
+    box-shadow: 0 0 10px rgba(240, 217, 155, 0.35);
+}
+
+.plague-status {
+    background: #fce4e4;
+    color: #a51d1d;
+    border: 1px solid #d9534f;
+}
+
+.timestop-status {
+    background: #e5e9ff;
+    color: #303f9f;
+    border: 1px solid #6574d8;
+}
