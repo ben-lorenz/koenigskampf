@@ -1327,3 +1327,23 @@ footer {
     color: #303f9f;
     border: 1px solid #6574d8;
 }
+
+@media (max-width: 800px) {
+    html,
+    body {
+        height: auto;
+        min-height: 100dvh;
+        overflow-x: hidden;
+        overflow-y: auto;
+        -webkit-overflow-scrolling: touch;
+    }
+
+    main,
+    #game,
+    .table-area,
+    #setup {
+        min-height: auto;
+        max-height: none;
+        overflow: visible;
+    }
+}
