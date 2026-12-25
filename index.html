@@ -1,0 +1,134 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Card Battle</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+    <header>
+        <h1>♠ Königskampf ♥</h1>
+        <p>Das taktische Kartenspiel</p>
+    </header>
+
+    <main>
+        <!-- Spielvorbereitung -->
+        <section id="setup" class="panel">
+            <h2>Neues Spiel</h2>
+
+            <label for="gameMode">Spielmodus</label>
+            <select id="gameMode">
+                <option value="classic" selected>Klassisch (Standard)</option>
+                <option value="custom">Individuell (Sonderkarten wählen)</option>
+                <option value="leader">Anführer-Modus (max. 4 Spieler)</option>
+            </select>
+            <p id="modeHint" class="mode-hint"></p>
+
+            <div id="customSpecialsPanel" class="custom-specials-panel" hidden>
+                <label>Sonderkarten im Deck</label>
+                <div id="customSpecialCards" class="custom-cards-grid"></div>
+            </div>
+
+            <label for="playerCount">Anzahl Spieler</label>
+            <select id="playerCount">
+                <option value="2">2 Spieler</option>
+                <option value="3">3 Spieler</option>
+                <option value="4" selected>4 Spieler</option>
+                <option value="5">5 Spieler</option>
+                <option value="6">6 Spieler</option>
+            </select>
+
+            <div id="playerNames"></div>
+
+            <button id="startButton">Spiel starten</button>
+        </section>
+
+        <!-- Spielfeld -->
+        <section id="game" hidden>
+
+            <div class="top-bar">
+                <div>
+                    <span>Trumpffarbe:</span>
+                    <strong id="trump"></strong>
+                </div>
+
+                <div>
+                    <span>Nachziehstapel:</span>
+                    <strong id="deckCount">0</strong>
+                </div>
+            </div>
+
+            <section class="panel">
+                <h2>Spieler</h2>
+                <div id="players" class="players"></div>
+            </section>
+
+            <section class="panel table-area">
+                <h2>Spielgeschehen</h2>
+                <div id="status">Das Spiel beginnt.</div>
+                <div id="attackArea"></div>
+            </section>
+
+            <section id="actions" class="panel">
+                <h2 id="activeTitle">Am Zug</h2>
+
+                <div id="actionInfo"></div>
+
+                <label for="targetPlayer">Angriffsziel</label>
+                <select id="targetPlayer"></select>
+
+                <div class="action-buttons">
+                    <button id="healButton" class="heal">
+                        ♥ Heilen
+                    </button>
+
+                    <button id="endTurnButton" class="secondary">
+                        Zug beenden
+                    </button>
+                </div>
+
+                <p id="actionMessage"></p>
+            </section>
+
+            <section class="panel">
+                <h2 id="handTitle">Deine Handkarten</h2>
+                <p class="hint" id="handHint">
+                    Wähle eine Karte zum Angreifen oder Karten für die Heilung.
+                </p>
+
+                <div id="hand" class="hand"></div>
+            </section>
+
+            <section id="defenseArea" class="panel" hidden>
+                <h2>Verteidigung!</h2>
+                <p id="defenseMessage"></p>
+                <div id="defenseHand" class="hand"></div>
+                <button id="giveUpButton" class="danger">
+                    Nicht verteidigen – Leben verlieren
+                </button>
+            </section>
+
+            <section id="winnerArea" class="panel" hidden>
+                <h2 id="winnerMessage"></h2>
+                <div class="action-buttons">
+                    <button id="rematchButton">
+                        Revanche (gleiche Spieler)
+                    </button>
+                    <button id="newSetupButton" class="secondary" onclick="location.reload()">
+                        Neues Setup
+                    </button>
+                </div>
+            </section>
+
+        </section>
+    </main>
+
+    <footer>
+        Card Battle – Version 1.0
+    </footer>
+
+    <script src="game.js"></script>
+</body>
+</html>
