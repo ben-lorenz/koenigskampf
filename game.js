@@ -107,7 +107,7 @@ let actionsUsed = 0;
 // ========================================
 
 function scheduleAI(callback) {
-    setTimeout(callback, 1800);
+    setTimeout(callback, 2500);
 }
 
 
