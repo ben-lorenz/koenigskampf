@@ -89,6 +89,7 @@ let currentPlayer = 0;
 let trump = null;
 let currentMode = "classic";
 let customEnabledEffects = new Set(CUSTOM_SPECIAL_OPTIONS.map(o => o.effect));
+let dimInvalidDefense = true;
 
 let pendingDefense = null;
 
@@ -204,18 +205,52 @@ function getSuitInfo(suitName) {
     return SUITS.find(s => s.name === suitName) || null;
 }
 
+function getPlayerLeaders(player) {
+    if (!player) return [];
+    if (Array.isArray(player.leaders)) return player.leaders;
+    if (player.leader) {
+        player.leaders = [player.leader];
+        player.leader = null;
+        return player.leaders;
+    }
+    player.leaders = [];
+    return player.leaders;
+}
+
 function getLeaderBonus(player, card) {
-    if (!player || !player.leader || !card || card.special) return 0;
-    if (!player.leader.permanent && player.leader.charges <= 0) return 0;
-    return player.leader.suit === card.suit ? LEADER_BONUS : 0;
+    if (!player || !card || card.special) return 0;
+    const leaders = getPlayerLeaders(player);
+    let bonus = 0;
+
+    for (const leader of leaders) {
+        if (!leader) continue;
+        if (!leader.permanent && leader.charges <= 0) continue;
+        if (leader.suit === card.suit) {
+            bonus += LEADER_BONUS;
+        }
+    }
+
+    return bonus;
 }
 
 function tickLeader(player) {
-    if (!player || !player.leader || player.leader.permanent) return;
-    player.leader.charges--;
-    if (player.leader.charges <= 0) {
-        player.leader = null;
+    const leaders = getPlayerLeaders(player);
+    if (leaders.length === 0) return;
+
+    const remaining = [];
+    for (const leader of leaders) {
+        if (!leader) continue;
+        if (leader.permanent) {
+            remaining.push(leader);
+            continue;
+        }
+        leader.charges--;
+        if (leader.charges > 0) {
+            remaining.push(leader);
+        }
     }
+
+    player.leaders = remaining;
 }
 
 function getEffectiveCardValue(card, player, defense = false, pendingDefenseRef = null) {
@@ -393,12 +428,16 @@ function saveSetupConfig() {
         });
     }
 
+    const dimToggle = document.getElementById("dimInvalidDefense");
+    const dimDefenseValue = dimToggle ? dimToggle.checked : dimInvalidDefense;
+
     try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify({
             mode,
             count,
             entries,
-            customSpecials: Array.from(customEnabledEffects)
+            customSpecials: Array.from(customEnabledEffects),
+            dimInvalidDefense: dimDefenseValue
         }));
     } catch {
         // Ignorieren, falls Speicher blockiert ist
@@ -422,6 +461,14 @@ function loadSetupConfig() {
             customEnabledEffects = new Set(
                 data.customSpecials.filter(eff => validEffects.has(eff))
             );
+        }
+
+        const dimToggle = document.getElementById("dimInvalidDefense");
+        dimInvalidDefense = typeof data.dimInvalidDefense === "boolean"
+            ? data.dimInvalidDefense
+            : true;
+        if (dimToggle) {
+            dimToggle.checked = dimInvalidDefense;
         }
 
         renderCustomSpecialsConfig();
@@ -450,6 +497,14 @@ renderCustomSpecialsConfig();
 createNameInputs();
 loadSetupConfig();
 syncModeUI();
+
+const dimDefenseCheckbox = document.getElementById("dimInvalidDefense");
+if (dimDefenseCheckbox) {
+    dimDefenseCheckbox.addEventListener("change", () => {
+        dimInvalidDefense = dimDefenseCheckbox.checked;
+        saveSetupConfig();
+    });
+}
 
 document.getElementById("playerNames").addEventListener("input", saveSetupConfig);
 document.getElementById("playerNames").addEventListener("change", saveSetupConfig);
@@ -483,6 +538,9 @@ function startGame() {
     currentMode = getSelectedMode();
     const maxPlayers = GAME_MODES[currentMode].maxPlayers;
 
+    const dimToggle = document.getElementById("dimInvalidDefense");
+    dimInvalidDefense = dimToggle ? dimToggle.checked : dimInvalidDefense;
+
     const count = Math.min(
         maxPlayers,
         Number(document.getElementById("playerCount").value)
@@ -501,13 +559,13 @@ function startGame() {
         const isAI = rawType.startsWith("ai:");
         const aiProfile = isAI ? rawType.split(":")[1] : null;
 
-        const leader = currentMode === "leader"
-            ? {
+        const leaders = currentMode === "leader"
+            ? [{
                 suit: permanentLeaders[i % permanentLeaders.length].name,
                 charges: Infinity,
                 permanent: true
-            }
-            : null;
+            }]
+            : [];
 
         players.push({
             id: i,
@@ -520,7 +578,7 @@ function startGame() {
             aiProfile: aiProfile,
             plaguePenalty: 0,
             actionsToSkip: 0,
-            leader: leader
+            leaders
         });
     }
 
@@ -676,13 +734,14 @@ function nextPlayer() {
 // KARTEN DARSTELLEN
 // ========================================
 
-function createCardElement(card, callback, selected = false, effectiveLabel = null) {
+function createCardElement(card, callback, selected = false, effectiveLabel = null, extraClass = "") {
     const element = document.createElement("button");
 
     element.className =
         `card ${card.color}` +
         (card.special ? " special-card" : "") +
-        (selected ? " selected" : "");
+        (selected ? " selected" : "") +
+        (extraClass ? ` ${extraClass}` : "");
 
     const effectiveHTML = effectiveLabel
         ? `<span class="effective-value">(${escapeHTML(effectiveLabel)})</span>`
@@ -788,12 +847,15 @@ function renderPlayers() {
             : null;
 
         const statusBadges = [];
-        if (player.leader && (player.leader.permanent || player.leader.charges > 0)) {
-            const suitInfo = getSuitInfo(player.leader.suit);
+        const leaders = getPlayerLeaders(player).filter(
+            leader => leader && (leader.permanent || leader.charges > 0)
+        );
+        for (const leader of leaders) {
+            const suitInfo = getSuitInfo(leader.suit);
             const symbol = suitInfo ? suitInfo.symbol : "";
-            const chargeLabel = player.leader.permanent
+            const chargeLabel = leader.permanent
                 ? "dauerhaft"
-                : `(${player.leader.charges} Akt.)`;
+                : `(${leader.charges} Akt.)`;
             statusBadges.push(
                 `<span class="effect-status leader-status">👑 ${symbol} +${LEADER_BONUS}<br>${chargeLabel}</span>`
             );
@@ -839,6 +901,21 @@ function renderHand(player, container, defense = false) {
         const effValue = getEffectiveCardValue(card, player, defense, pendingDefense);
         const effectiveLabel = effValue !== null ? formatEffectiveValue(effValue) : null;
 
+        let extraClass = "";
+        if (defense && dimInvalidDefense && pendingDefense) {
+            const isValid = canDefend(
+                card,
+                pendingDefense.card,
+                pendingDefense.penalty || 0,
+                pendingDefense.reflected,
+                player,
+                pendingDefense.attackBonus || 0
+            );
+            if (!isValid) {
+                extraClass = "invalid-defense";
+            }
+        }
+
         const element = createCardElement(
             card,
             () => {
@@ -855,7 +932,8 @@ function renderHand(player, container, defense = false) {
                 }
             },
             isSelected,
-            effectiveLabel
+            effectiveLabel,
+            extraClass
         );
 
         container.appendChild(element);
@@ -1192,19 +1270,22 @@ function playSpecialCard(card) {
     switch (card.effect) {
 
         // ANFÜHRER
-        case "leader":
-            player.leader = {
+        case "leader": {
+            const leaders = getPlayerLeaders(player);
+            leaders.push({
                 suit: card.suit,
                 charges: LEADER_CHARGES,
                 permanent: false
-            };
+            });
 
             setStatus(
-                `👑 ${player.name} führt den Anführer (${card.symbol} ${card.suit}) ` +
-                `für ${LEADER_CHARGES} Aktionen (+${LEADER_BONUS})!`
+                `👑 ${player.name} führt jetzt zusätzlich den Anführer (${card.symbol} ${card.suit}) ` +
+                `für ${LEADER_CHARGES} Aktionen (+${LEADER_BONUS})! ` +
+                `(Aktiv: ${leaders.length})`
             );
 
             break;
+        }
 
 
         // EXTRALEBEN
@@ -1819,6 +1900,7 @@ function removeCard(player, card) {
 
 function eliminatePlayer(player) {
     player.alive = false;
+    player.leaders = [];
     player.leader = null;
 
     discard.push(...player.hand);
