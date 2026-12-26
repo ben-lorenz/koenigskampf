@@ -1328,6 +1328,43 @@ footer {
     border: 1px solid #6574d8;
 }
 
+.card.invalid-defense {
+    opacity: 0.35;
+    filter: grayscale(0.75);
+}
+
+.checkbox-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin: 12px 0;
+}
+
+.panel .checkbox-row {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    column-gap: 10px;
+    width: auto;
+    margin: 12px 0;
+    cursor: pointer;
+    text-align: left;
+}
+
+.panel .checkbox-row input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    flex: none;
+    justify-self: start;
+    cursor: pointer;
+}
+
+.panel .checkbox-row span {
+    min-width: 0;
+    line-height: 1.35;
+}
+
 @media (max-width: 800px) {
     html,
     body {
