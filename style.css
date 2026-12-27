@@ -510,6 +510,80 @@ input:focus {
 }
 
 /* =========================================
+   LEADERBOARD IN TABLE AREA (2 SPALTEN)
+   ========================================= */
+
+.leaderboard-split {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    width: 100%;
+    max-width: 1280px;
+    margin: 6px auto 0;
+    text-align: left;
+}
+
+.leaderboard-col {
+    min-width: 0;
+    border-radius: 10px;
+    border: 1px solid rgba(215, 181, 109, 0.45);
+    background: rgba(11, 20, 15, 0.78);
+    overflow: hidden;
+}
+
+.leaderboard-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 12px;
+}
+
+.leaderboard-table th,
+.leaderboard-table td {
+    padding: 6px 7px;
+    text-align: center;
+    border-bottom: 1px solid rgba(215, 181, 109, 0.16);
+    white-space: nowrap;
+}
+
+.leaderboard-table th {
+    font-family: 'Cinzel', serif;
+    font-size: 10.5px;
+    color: var(--gold-light);
+    background: rgba(38, 60, 48, 0.9);
+    letter-spacing: 0.3px;
+}
+
+.leaderboard-table td:nth-child(2),
+.leaderboard-table th:nth-child(2) {
+    text-align: left;
+    max-width: 185px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.leaderboard-table tbody tr:last-child td {
+    border-bottom: none;
+}
+
+.leaderboard-table tbody tr.rank-1 {
+    background: rgba(215, 181, 109, 0.2);
+    color: #fff2c6;
+    font-weight: 700;
+}
+
+.leaderboard-table tbody tr.eliminated-row {
+    opacity: 0.85;
+}
+
+.leaderboard-role {
+    display: inline-block;
+    margin-left: 5px;
+    color: var(--muted);
+    font-size: 10px;
+    font-weight: 500;
+}
+
+/* =========================================
    PLAYING CARDS
    ========================================= */
 
@@ -670,6 +744,7 @@ input:focus {
    ========================================= */
 
 #winnerArea {
+    flex-shrink: 0;
     text-align: center;
     border: 2px solid var(--gold);
 
@@ -679,14 +754,20 @@ input:focus {
         #17291e
     );
 
-    padding: 45px 20px;
+    padding: 14px 20px;
+    margin: 0;
 }
 
 #winnerMessage {
     font-family: 'Cinzel', serif;
-    font-size: clamp(24px, 5vw, 38px);
+    font-size: clamp(20px, 3vw, 28px);
     color: var(--gold-light);
-    margin-bottom: 25px;
+    margin: 0 0 10px;
+}
+
+#winnerArea .action-buttons {
+    max-width: 560px;
+    margin: 0 auto;
 }
 
 /* =========================================
@@ -869,7 +950,7 @@ main {
     flex: 1;
     min-height: 100px;
     margin: 0;
-    padding: 12px;
+    padding: 10px 12px;
     display: flex;
     flex-direction: column;
     justify-content: center;
@@ -881,8 +962,12 @@ main {
 }
 
 #status {
-    margin: 7px;
+    margin: 4px 0;
     font-size: 12px;
+}
+
+#attackArea {
+    margin-top: 8px;
 }
 
 /* Aktionen */
@@ -927,7 +1012,7 @@ main {
 
 /* Handkarten */
 
-#game > .panel:last-of-type {
+#handPanel {
     flex-shrink: 0;
     margin: 0;
     padding: 8px 12px;
@@ -1007,6 +1092,10 @@ footer {
     .players {
         grid-template-columns: repeat(3, minmax(0, 1fr));
     }
+
+    .leaderboard-split {
+        grid-template-columns: 1fr;
+    }
 }
 
 @media (max-width: 800px) {
@@ -1073,6 +1162,12 @@ footer {
         min-width: 0;
         padding: 8px;
         font-size: 11px;
+    }
+
+    .leaderboard-table th,
+    .leaderboard-table td {
+        padding: 5px 4px;
+        font-size: 10.5px;
     }
 }
 
