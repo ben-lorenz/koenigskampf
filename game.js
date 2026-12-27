@@ -101,6 +101,9 @@ let selectedTarget = null;
 
 let gameOver = false;
 let actionsUsed = 0;
+let eliminationCounter = 0;
+let roundNumber = 1;
+let roundActedIds = new Set();
 
 
 // ========================================
@@ -109,6 +112,125 @@ let actionsUsed = 0;
 
 function scheduleAI(callback) {
     setTimeout(callback, 2500);
+}
+
+
+// ========================================
+// STATISTIKEN & LEADERBOARD
+// ========================================
+
+function createPlayerStats() {
+    return {
+        successfulAttacks: 0,
+        failedAttacks: 0,
+        lostLives: 0,
+        healedLives: 0,
+        eliminatedOrder: null,
+        eliminatedRound: null
+    };
+}
+
+function recordStat(player, key, delta = 1) {
+    if (!player) return;
+    if (!player.stats) {
+        player.stats = createPlayerStats();
+    }
+    player.stats[key] = (player.stats[key] || 0) + delta;
+}
+
+function getRankedPlayers() {
+    return [...players].sort((a, b) => {
+        const aOrder = a.stats ? a.stats.eliminatedOrder : null;
+        const bOrder = b.stats ? b.stats.eliminatedOrder : null;
+
+        const aAlive = aOrder === null;
+        const bAlive = bOrder === null;
+
+        if (aAlive && !bAlive) return -1;
+        if (!aAlive && bAlive) return 1;
+        if (!aAlive && !bAlive) return bOrder - aOrder;
+
+        return a.id - b.id;
+    });
+}
+
+function buildLeaderboardRow(player, place, isEliminated) {
+    const stats = player.stats || createPlayerStats();
+
+    const medal = place === 1
+        ? "🥇 1."
+        : place === 2
+            ? "🥈 2."
+            : place === 3
+                ? "🥉 3."
+                : `${place}.`;
+
+    const roleLabel = player.isAI
+        ? (AI_PROFILES[player.aiProfile]?.badge || "🤖 KI")
+        : "👤 Mensch";
+
+    const eliminatedRoundCell = !isEliminated
+        ? "–"
+        : (stats.eliminatedRound !== null && stats.eliminatedRound !== undefined
+            ? `Runde ${stats.eliminatedRound}`
+            : "–");
+
+    const tr = document.createElement("tr");
+    if (place === 1 && !isEliminated) tr.classList.add("rank-1");
+    if (isEliminated) tr.classList.add("eliminated-row");
+
+    tr.innerHTML = `
+        <td>${medal}</td>
+        <td title="${escapeHTML(player.name)} (${escapeHTML(roleLabel)})">${escapeHTML(player.name)}<span class="leaderboard-role">${escapeHTML(roleLabel)}</span></td>
+        <td>${eliminatedRoundCell}</td>
+        <td>${stats.successfulAttacks}</td>
+        <td>${stats.failedAttacks}</td>
+        <td>${stats.lostLives}</td>
+        <td>${stats.healedLives}</td>
+    `;
+
+    return tr;
+}
+
+function hideLeaderboard() {
+    const wrapper = document.getElementById("leaderboardInTable");
+    const leftBody = document.getElementById("leaderboardBodyLeft");
+    const rightBody = document.getElementById("leaderboardBodyRight");
+    const rightCol = document.getElementById("leaderboardColRight");
+
+    if (leftBody) leftBody.innerHTML = "";
+    if (rightBody) rightBody.innerHTML = "";
+    if (rightCol) rightCol.hidden = true;
+    if (wrapper) wrapper.hidden = true;
+}
+
+function renderLeaderboard() {
+    const wrapper = document.getElementById("leaderboardInTable");
+    const leftBody = document.getElementById("leaderboardBodyLeft");
+    const rightBody = document.getElementById("leaderboardBodyRight");
+    const rightCol = document.getElementById("leaderboardColRight");
+
+    if (!wrapper || !leftBody || !rightBody || !rightCol) return;
+
+    const ranked = getRankedPlayers();
+    leftBody.innerHTML = "";
+    rightBody.innerHTML = "";
+
+    ranked.forEach((player, idx) => {
+        const place = idx + 1;
+        const stats = player.stats || createPlayerStats();
+        const isEliminated = stats.eliminatedOrder !== null;
+        const row = buildLeaderboardRow(player, place, isEliminated);
+
+        if (idx < 3) {
+            leftBody.appendChild(row);
+        } else {
+            rightBody.appendChild(row);
+        }
+    });
+
+    rightCol.hidden = ranked.length <= 3;
+    wrapper.hidden = false;
 }
 
 
@@ -547,6 +669,9 @@ function startGame() {
     );
 
     players = [];
+    eliminationCounter = 0;
+    roundNumber = 1;
+    roundActedIds = new Set();
 
     const permanentLeaders = currentMode === "leader" ? shuffle(SUITS) : [];
 
@@ -578,7 +703,8 @@ function startGame() {
             aiProfile: aiProfile,
             plaguePenalty: 0,
             actionsToSkip: 0,
-            leaders
+            leaders,
+            stats: createPlayerStats()
         });
     }
 
@@ -605,6 +731,8 @@ function startGame() {
     document.getElementById("setup").hidden = true;
     document.getElementById("game").hidden = false;
     document.getElementById("winnerArea").hidden = true;
+    document.getElementById("handPanel").hidden = false;
+    hideLeaderboard();
 
     beginTurn();
 }
@@ -674,6 +802,8 @@ function beginTurn() {
         return;
     }
 
+    roundActedIds.add(player.id);
+
     pendingDefense = null;
     healingMode = false;
     discardMode = false;
@@ -717,6 +847,13 @@ function beginTurn() {
 
 function nextPlayer() {
     if (checkWinner()) return;
+
+    const aliveIds = players.filter(p => p.alive).map(p => p.id);
+    const allAliveActed = aliveIds.length > 0 && aliveIds.every(id => roundActedIds.has(id));
+    if (allAliveActed) {
+        roundNumber++;
+        roundActedIds.clear();
+    }
 
     let next = currentPlayer;
 
@@ -805,7 +942,7 @@ function renderPlayers() {
 
         element.className = "player";
 
-        if (player.alive && index === currentPlayer) {
+        if (player.alive && index === currentPlayer && !gameOver) {
             element.classList.add("active");
         }
 
@@ -813,7 +950,7 @@ function renderPlayers() {
             element.classList.add("dead");
         }
 
-        const isTargetable = player.alive && index !== currentPlayer;
+        const isTargetable = player.alive && index !== currentPlayer && !gameOver;
         if (isTargetable) {
             element.classList.add("targetable");
             element.setAttribute("role", "button");
@@ -1023,9 +1160,12 @@ function render() {
 
     const defenseArea =
         document.getElementById("defenseArea");
+    const handPanel =
+        document.getElementById("handPanel");
 
     if (pendingDefense) {
         defenseArea.hidden = false;
+        handPanel.hidden = true;
 
         document.getElementById("actions").hidden = true;
 
@@ -1055,6 +1195,7 @@ function render() {
 
     } else {
         defenseArea.hidden = true;
+        handPanel.hidden = false;
 
         document.getElementById("actions").hidden = false;
 
@@ -1291,6 +1432,7 @@ function playSpecialCard(card) {
         // EXTRALEBEN
         case "life":
             player.lives++;
+            recordStat(player, "healedLives", 1);
 
             setStatus(
                 `${player.name} erhält ein Extraleben!`
@@ -1650,7 +1792,12 @@ function defend(card) {
         return;
     }
 
-    // Normale Verteidigung oder Schild
+    // Normale Verteidigung oder Schild -> Angriff des Angreifers ist gescheitert
+    const attacker = players[defense.attacker];
+    if (attacker) {
+        recordStat(attacker, "failedAttacks", 1);
+    }
+
     if (penalty > 0) {
         defender.plaguePenalty = 0;
     }
@@ -1695,8 +1842,14 @@ function giveUp() {
 
     const defense = pendingDefense;
     const defender = players[defense.defender];
+    const attacker = players[defense.attacker];
+
+    if (attacker) {
+        recordStat(attacker, "successfulAttacks", 1);
+    }
 
     defender.lives--;
+    recordStat(defender, "lostLives", 1);
     tickLeader(defender);
 
     discard.push(defense.card);
@@ -1849,6 +2002,7 @@ function completeHealing() {
     });
 
     player.lives++;
+    recordStat(player, "healedLives", 1);
     tickLeader(player);
 
     player.healedThisTurn = true;
@@ -1900,6 +2054,17 @@ function removeCard(player, card) {
 
 function eliminatePlayer(player) {
     player.alive = false;
+    if (!player.stats) {
+        player.stats = createPlayerStats();
+    }
+    if (player.stats.eliminatedOrder === null) {
+        eliminationCounter++;
+        player.stats.eliminatedOrder = eliminationCounter;
+    }
+    if (player.stats.eliminatedRound === null) {
+        player.stats.eliminatedRound = roundNumber;
+    }
+
     player.leaders = [];
     player.leader = null;
 
@@ -1924,6 +2089,7 @@ function checkWinner() {
 
         document.getElementById("actions").hidden = true;
         document.getElementById("defenseArea").hidden = true;
+        document.getElementById("handPanel").hidden = true;
         document.getElementById("winnerArea").hidden = false;
 
         document.getElementById("winnerMessage").textContent =
@@ -1932,6 +2098,7 @@ function checkWinner() {
                 : "Unentschieden!";
 
         renderPlayers();
+        renderLeaderboard();
 
         return true;
     }
@@ -2040,6 +2207,7 @@ function aiHeal(player) {
     });
 
     player.lives++;
+    recordStat(player, "healedLives", 1);
     tickLeader(player);
     player.healedThisTurn = true;
 
