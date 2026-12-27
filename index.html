@@ -74,6 +74,42 @@
                 <h2>Spielgeschehen</h2>
                 <div id="status">Das Spiel beginnt.</div>
                 <div id="attackArea"></div>
+
+                <div id="leaderboardInTable" class="leaderboard-split" hidden>
+                    <div class="leaderboard-col" id="leaderboardColLeft">
+                        <table class="leaderboard-table" aria-label="Endstand Plätze 1 bis 3">
+                            <thead>
+                                <tr>
+                                    <th>Platz</th>
+                                    <th>Spieler</th>
+                                    <th>Ausgeschieden<br>in Runde</th>
+                                    <th>Erfolgreiche<br>Angriffe</th>
+                                    <th>Gescheiterte<br>Angriffe</th>
+                                    <th>Verlorene<br>Leben</th>
+                                    <th>Geheilte<br>Leben</th>
+                                </tr>
+                            </thead>
+                            <tbody id="leaderboardBodyLeft"></tbody>
+                        </table>
+                    </div>
+
+                    <div class="leaderboard-col" id="leaderboardColRight" hidden>
+                        <table class="leaderboard-table" aria-label="Endstand Plätze 4 bis 6">
+                            <thead>
+                                <tr>
+                                    <th>Platz</th>
+                                    <th>Spieler</th>
+                                    <th>Ausgeschieden<br>in Runde</th>
+                                    <th>Erfolgreiche<br>Angriffe</th>
+                                    <th>Gescheiterte<br>Angriffe</th>
+                                    <th>Verlorene<br>Leben</th>
+                                    <th>Geheilte<br>Leben</th>
+                                </tr>
+                            </thead>
+                            <tbody id="leaderboardBodyRight"></tbody>
+                        </table>
+                    </div>
+                </div>
             </section>
 
             <section id="actions" class="panel">
@@ -97,7 +133,7 @@
                 <p id="actionMessage"></p>
             </section>
 
-            <section class="panel">
+            <section id="handPanel" class="panel">
                 <h2 id="handTitle">Deine Handkarten</h2>
                 <p class="hint" id="handHint">
                     Wähle eine Karte zum Angreifen oder Karten für die Heilung.
@@ -117,6 +153,7 @@
 
             <section id="winnerArea" class="panel" hidden>
                 <h2 id="winnerMessage"></h2>
+
                 <div class="action-buttons">
                     <button id="rematchButton">
                         Revanche (gleiche Spieler)
