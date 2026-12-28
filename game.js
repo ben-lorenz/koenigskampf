@@ -31,18 +31,32 @@ const GAME_MODES = {
     classic: {
         label: "Klassisch",
         maxPlayers: 6,
+        allowedCounts: [2, 3, 4, 5, 6],
         hint: "Klassisch: Alle Regeln und Sonderkarten wie gewohnt (2–6 Spieler)."
     },
     custom: {
         label: "Individuell",
         maxPlayers: 6,
+        allowedCounts: [2, 3, 4, 5, 6],
         hint: "Individuell: Wähle frei, welche Sonderkarten im Kartensatz enthalten sind (2–6 Spieler)."
     },
     leader: {
         label: "Anführer-Modus",
         maxPlayers: 4,
+        allowedCounts: [2, 3, 4],
         hint: "Anführer-Modus (max. 4 Spieler): Jeder hat dauerhaft einen Anführer (+3). Keine Anführerkarten im Deck, dafür mehr Narr-Karten."
+    },
+    team: {
+        label: "Team-Modus",
+        maxPlayers: 6,
+        allowedCounts: [4, 6],
+        hint: "Team-Modus (4 oder 6 Spieler): Linke Spalte = Team A (Blau), rechte Spalte = Team B (Rot). Abwechselnder Zug (2v2 / 3v3)."
     }
+};
+
+const TEAM_INFO = {
+    A: { label: "Team A", className: "team-a" },
+    B: { label: "Team B", className: "team-b" }
 };
 
 const AI_PROFILES = {
@@ -86,6 +100,8 @@ let deck = [];
 let discard = [];
 
 let currentPlayer = 0;
+let lastTeamTurn = null;
+let teamTurnCursor = { A: -1, B: -1 };
 let trump = null;
 let currentMode = "classic";
 let customEnabledEffects = new Set(CUSTOM_SPECIAL_OPTIONS.map(o => o.effect));
@@ -116,6 +132,111 @@ function scheduleAI(callback) {
 
 
 // ========================================
+// TEAM-HILFSFUNKTIONEN
+// ========================================
+
+function isTeamMode() {
+    return currentMode === "team";
+}
+
+function getTeamForSlot(index, count) {
+    if (!isTeamMode()) return null;
+    return index % 2 === 0 ? "A" : "B";
+}
+
+function getOrderedTeamSlots(team) {
+    return players
+        .map((player, idx) => ({ player, idx }))
+        .filter(({ player }) => player.team === team)
+        .map(({ idx }) => idx);
+}
+
+function pickNextTeamPlayer() {
+    const aliveA = players.filter(p => p.alive && p.team === "A");
+    const aliveB = players.filter(p => p.alive && p.team === "B");
+
+    if (aliveA.length === 0 && aliveB.length === 0) return null;
+
+    let targetTeam;
+    if (aliveA.length === 0) {
+        targetTeam = "B";
+    } else if (aliveB.length === 0) {
+        targetTeam = "A";
+    } else if (lastTeamTurn === "A") {
+        targetTeam = "B";
+    } else if (lastTeamTurn === "B") {
+        targetTeam = "A";
+    } else {
+        targetTeam = "A";
+    }
+
+    const slots = getOrderedTeamSlots(targetTeam);
+    if (slots.length === 0) return null;
+
+    const prevSlot = teamTurnCursor[targetTeam];
+    const startPos = prevSlot === -1
+        ? 0
+        : (slots.indexOf(prevSlot) + 1) % slots.length;
+
+    for (let offset = 0; offset < slots.length; offset++) {
+        const candidateIdx = slots[(startPos + offset) % slots.length];
+        if (players[candidateIdx] && players[candidateIdx].alive) {
+            teamTurnCursor[targetTeam] = candidateIdx;
+            lastTeamTurn = targetTeam;
+            return candidateIdx;
+        }
+    }
+
+    return null;
+}
+
+function areTeammates(playerA, playerB) {
+    if (!isTeamMode() || !playerA || !playerB) return false;
+    return Boolean(playerA.team && playerB.team && playerA.team === playerB.team);
+}
+
+function getWinningTeam() {
+    if (!isTeamMode()) return null;
+    const aliveTeams = new Set(
+        players.filter(p => p.alive && p.team).map(p => p.team)
+    );
+    if (aliveTeams.size === 1) {
+        return Array.from(aliveTeams)[0];
+    }
+    return null;
+}
+
+function normalizePlayerCountForMode(mode, rawCount) {
+    const modeInfo = GAME_MODES[mode] || GAME_MODES.classic;
+    const allowed = modeInfo.allowedCounts || [2, 3, 4, 5, 6];
+    const num = Number(rawCount) || 4;
+    if (allowed.includes(num)) return num;
+    if (mode === "team") {
+        return num <= 4 ? 4 : 6;
+    }
+    return Math.min(modeInfo.maxPlayers, Math.max(2, num));
+}
+
+
+// ========================================
+// RUNDENZÄHLER
+// ========================================
+
+function advanceRoundIfComplete() {
+    const alivePlayers = players.filter(p => p.alive);
+    if (alivePlayers.length === 0) return;
+
+    const aliveSet = new Set(alivePlayers.map(p => p.id));
+    roundActedIds = new Set([...roundActedIds].filter(id => aliveSet.has(id)));
+
+    if (alivePlayers.every(p => roundActedIds.has(p.id))) {
+        roundNumber++;
+        roundActedIds.clear();
+    }
+}
+
+
+// ========================================
 // STATISTIKEN & LEADERBOARD
 // ========================================
 
@@ -139,6 +260,8 @@ function recordStat(player, key, delta = 1) {
 }
 
 function getRankedPlayers() {
+    const winningTeam = getWinningTeam();
+
     return [...players].sort((a, b) => {
         const aOrder = a.stats ? a.stats.eliminatedOrder : null;
         const bOrder = b.stats ? b.stats.eliminatedOrder : null;
@@ -146,10 +269,23 @@ function getRankedPlayers() {
         const aAlive = aOrder === null;
         const bAlive = bOrder === null;
 
+        // Realitätsnahe Reihenfolge: Überlebende vor Ausgeschiedenen
         if (aAlive && !bAlive) return -1;
         if (!aAlive && bAlive) return 1;
-        if (!aAlive && !bAlive) return bOrder - aOrder;
 
+        // Beide ausgeschieden: später ausgeschieden steht weiter oben
+        if (!aAlive && !bAlive && aOrder !== bOrder) {
+            return bOrder - aOrder;
+        }
+
+        // Nur bei Gleichstand (z. B. beide noch am Leben) Siegerteam bevorzugen
+        if (winningTeam) {
+            const aWin = a.team === winningTeam ? 1 : 0;
+            const bWin = b.team === winningTeam ? 1 : 0;
+            if (aWin !== bWin) return bWin - aWin;
+        }
+
+        if (a.lives !== b.lives) return b.lives - a.lives;
         return a.id - b.id;
     });
 }
@@ -176,6 +312,9 @@ function buildLeaderboardRow(player, place, isEliminated) {
             : "–");
 
     const tr = document.createElement("tr");
+    if (player.team && TEAM_INFO[player.team]) {
+        tr.classList.add(TEAM_INFO[player.team].className);
+    }
     if (place === 1 && !isEliminated) tr.classList.add("rank-1");
     if (isEliminated) tr.classList.add("eliminated-row");
 
@@ -256,7 +395,7 @@ function createDeck(mode = currentMode, enabledEffects = customEnabledEffects) {
     });
 
     const isEffectEnabled = effect => {
-        if (mode === "classic") return true;
+        if (mode === "classic" || mode === "team") return true;
         if (mode === "leader") return effect !== "leader";
         return enabledEffects.has(effect);
     };
@@ -447,12 +586,33 @@ function renderCustomSpecialsConfig() {
     });
 }
 
+const customSelectAllBtn = document.getElementById("customSelectAll");
+if (customSelectAllBtn) {
+    customSelectAllBtn.addEventListener("click", event => {
+        event.preventDefault();
+        customEnabledEffects = new Set(CUSTOM_SPECIAL_OPTIONS.map(o => o.effect));
+        renderCustomSpecialsConfig();
+        saveSetupConfig();
+    });
+}
+
+const customSelectNoneBtn = document.getElementById("customSelectNone");
+if (customSelectNoneBtn) {
+    customSelectNoneBtn.addEventListener("click", event => {
+        event.preventDefault();
+        customEnabledEffects.clear();
+        renderCustomSpecialsConfig();
+        saveSetupConfig();
+    });
+}
+
 function syncModeUI() {
     const mode = getSelectedMode();
     const modeInfo = GAME_MODES[mode];
     const countSelect = document.getElementById("playerCount");
     const customPanel = document.getElementById("customSpecialsPanel");
     const modeHint = document.getElementById("modeHint");
+    const namesContainer = document.getElementById("playerNames");
 
     if (modeHint) {
         modeHint.textContent = modeInfo.hint;
@@ -462,14 +622,20 @@ function syncModeUI() {
         customPanel.hidden = mode !== "custom";
     }
 
+    if (namesContainer) {
+        namesContainer.classList.toggle("team-setup", mode === "team");
+    }
+
     if (countSelect) {
+        const allowed = new Set(modeInfo.allowedCounts || [2, 3, 4, 5, 6]);
         Array.from(countSelect.options).forEach(opt => {
             const val = Number(opt.value);
-            opt.disabled = val > modeInfo.maxPlayers;
+            opt.disabled = !allowed.has(val);
         });
 
-        if (Number(countSelect.value) > modeInfo.maxPlayers) {
-            countSelect.value = String(modeInfo.maxPlayers);
+        const normalized = normalizePlayerCountForMode(mode, countSelect.value);
+        if (Number(countSelect.value) !== normalized) {
+            countSelect.value = String(normalized);
             createNameInputs();
         }
     }
@@ -493,7 +659,9 @@ document.getElementById("playerCount")
     });
 
 function createNameInputs() {
-    const count = Number(
+    const mode = getSelectedMode();
+    const count = normalizePlayerCountForMode(
+        mode,
         document.getElementById("playerCount").value
     );
 
@@ -505,9 +673,12 @@ function createNameInputs() {
         row.style.marginBottom = "15px";
 
         const input = document.createElement("input");
+        const teamSuffix = mode === "team"
+            ? (i % 2 === 0 ? " (Team A)" : " (Team B)")
+            : "";
 
         input.type = "text";
-        input.placeholder = `Name Spieler ${i + 1}`;
+        input.placeholder = `Name Spieler ${i + 1}${teamSuffix}`;
         input.id = `playerName${i}`;
         input.value = `Spieler ${i + 1}`;
 
@@ -532,10 +703,9 @@ function createNameInputs() {
 
 function saveSetupConfig() {
     const mode = getSelectedMode();
-    const maxPlayers = GAME_MODES[mode].maxPlayers;
-    const count = Math.min(
-        maxPlayers,
-        Number(document.getElementById("playerCount").value)
+    const count = normalizePlayerCountForMode(
+        mode,
+        document.getElementById("playerCount").value
     );
     const entries = [];
 
@@ -595,9 +765,8 @@ function loadSetupConfig() {
 
         renderCustomSpecialsConfig();
 
-        const maxPlayers = GAME_MODES[mode].maxPlayers;
         const countSelect = document.getElementById("playerCount");
-        const count = Math.min(maxPlayers, Math.max(2, Number(data.count) || 4));
+        const count = normalizePlayerCountForMode(mode, data.count);
         countSelect.value = String(count);
 
         createNameInputs();
@@ -658,17 +827,18 @@ function startGame() {
     saveSetupConfig();
 
     currentMode = getSelectedMode();
-    const maxPlayers = GAME_MODES[currentMode].maxPlayers;
 
     const dimToggle = document.getElementById("dimInvalidDefense");
     dimInvalidDefense = dimToggle ? dimToggle.checked : dimInvalidDefense;
 
-    const count = Math.min(
-        maxPlayers,
-        Number(document.getElementById("playerCount").value)
+    const count = normalizePlayerCountForMode(
+        currentMode,
+        document.getElementById("playerCount").value
     );
 
     players = [];
+    lastTeamTurn = null;
+    teamTurnCursor = { A: -1, B: -1 };
     eliminationCounter = 0;
     roundNumber = 1;
     roundActedIds = new Set();
@@ -695,6 +865,7 @@ function startGame() {
         players.push({
             id: i,
             name: name || `Spieler ${i + 1}`,
+            team: getTeamForSlot(i, count),
             hand: [],
             lives: MAX_LIVES,
             alive: true,
@@ -711,7 +882,7 @@ function startGame() {
     deck = createDeck(currentMode, customEnabledEffects);
     discard = [];
 
-    currentPlayer = 0;
+    currentPlayer = isTeamMode() ? (pickNextTeamPlayer() ?? 0) : 0;
 
     pendingDefense = null;
     healingMode = false;
@@ -802,6 +973,11 @@ function beginTurn() {
         return;
     }
 
+    if (isTeamMode() && player.team) {
+        lastTeamTurn = player.team;
+        teamTurnCursor[player.team] = currentPlayer;
+    }
+
     roundActedIds.add(player.id);
 
     pendingDefense = null;
@@ -825,12 +1001,16 @@ function beginTurn() {
 
     player.healedThisTurn = false;
 
+    const teamPrefix = isTeamMode() && player.team
+        ? `[${TEAM_INFO[player.team].label}] `
+        : "";
+
     if (skipped > 0) {
         setStatus(
-            `${player.name} verliert durch Zeitstopp ${skipped} Aktion(en)!`
+            `${teamPrefix}${player.name} verliert durch Zeitstopp ${skipped} Aktion(en)!`
         );
     } else {
-        setStatus(`${player.name} ist am Zug.`);
+        setStatus(`${teamPrefix}${player.name} ist am Zug.`);
     }
 
     render();
@@ -848,18 +1028,26 @@ function beginTurn() {
 function nextPlayer() {
     if (checkWinner()) return;
 
-    const aliveIds = players.filter(p => p.alive).map(p => p.id);
-    const allAliveActed = aliveIds.length > 0 && aliveIds.every(id => roundActedIds.has(id));
-    if (allAliveActed) {
-        roundNumber++;
-        roundActedIds.clear();
+    advanceRoundIfComplete();
+
+    if (isTeamMode()) {
+        const nextIdx = pickNextTeamPlayer();
+        if (nextIdx === null) {
+            checkWinner();
+            return;
+        }
+        currentPlayer = nextIdx;
+        beginTurn();
+        return;
     }
 
     let next = currentPlayer;
+    let guard = 0;
 
     do {
         next = (next + 1) % players.length;
-    } while (!players[next].alive);
+        guard++;
+    } while ((!players[next] || !players[next].alive) && guard <= players.length);
 
     currentPlayer = next;
 
@@ -900,19 +1088,28 @@ function createCardElement(card, callback, selected = false, effectiveLabel = nu
 // SPIELER DARSTELLEN & ZIEL-SYNC
 // ========================================
 
-function isValidTargetIndex(index) {
-    return (
-        Number.isInteger(index) &&
-        index >= 0 &&
-        index < players.length &&
-        players[index] &&
-        players[index].alive &&
-        index !== currentPlayer
-    );
+function isValidTargetIndex(index, options = {}) {
+    const allowTeammates = Boolean(options.allowTeammates);
+    if (
+        !Number.isInteger(index) ||
+        index < 0 ||
+        index >= players.length ||
+        !players[index] ||
+        !players[index].alive ||
+        index === currentPlayer
+    ) {
+        return false;
+    }
+
+    if (!allowTeammates && areTeammates(players[currentPlayer], players[index])) {
+        return false;
+    }
+
+    return true;
 }
 
 function setSelectedTarget(index) {
-    selectedTarget = isValidTargetIndex(index) ? index : null;
+    selectedTarget = isValidTargetIndex(index, { allowTeammates: isTeamMode() }) ? index : null;
 
     const targetSelect = document.getElementById("targetPlayer");
     if (targetSelect) {
@@ -924,8 +1121,9 @@ function setSelectedTarget(index) {
 
 function syncPlayerTargetClasses() {
     const cards = document.querySelectorAll("#players .player");
-    cards.forEach((el, index) => {
-        const isSelected = index === selectedTarget && isValidTargetIndex(index);
+    cards.forEach(el => {
+        const index = Number(el.dataset.playerIndex);
+        const isSelected = index === selectedTarget && isValidTargetIndex(index, { allowTeammates: isTeamMode() });
         el.classList.toggle("target-selected", isSelected);
         if (el.hasAttribute("aria-pressed")) {
             el.setAttribute("aria-pressed", String(isSelected));
@@ -937,10 +1135,27 @@ function renderPlayers() {
     const container = document.getElementById("players");
     container.innerHTML = "";
 
-    players.forEach((player, index) => {
+    const activePlayer = players[currentPlayer];
+
+    const entries = players.map((player, index) => ({ player, index }));
+    if (isTeamMode()) {
+        entries.sort((a, b) => {
+            if (a.player.team !== b.player.team) {
+                return a.player.team === "A" ? -1 : 1;
+            }
+            return a.index - b.index;
+        });
+    }
+
+    entries.forEach(({ player, index }) => {
         const element = document.createElement("div");
 
         element.className = "player";
+        element.dataset.playerIndex = String(index);
+
+        if (player.team && TEAM_INFO[player.team]) {
+            element.classList.add(TEAM_INFO[player.team].className);
+        }
 
         if (player.alive && index === currentPlayer && !gameOver) {
             element.classList.add("active");
@@ -983,6 +1198,10 @@ function renderPlayers() {
             ? (AI_PROFILES[player.aiProfile] || AI_PROFILES.simple)
             : null;
 
+        const teamBadge = player.team && TEAM_INFO[player.team]
+            ? `<span class="team-badge ${TEAM_INFO[player.team].className}">${TEAM_INFO[player.team].label}</span>`
+            : "";
+
         const statusBadges = [];
         const leaders = getPlayerLeaders(player).filter(
             leader => leader && (leader.permanent || leader.charges > 0)
@@ -1008,15 +1227,20 @@ function renderPlayers() {
             );
         }
 
+        const mateHint = isTeamMode() && activePlayer && index !== currentPlayer && areTeammates(activePlayer, player)
+            ? `<br><small>🤝 Verbündet</small>`
+            : "";
+
         element.innerHTML = `
             <div class="player-info">
-                <strong>${escapeHTML(player.name)}</strong>
+                <strong>${escapeHTML(player.name)}${teamBadge}</strong>
                 <div class="hearts">${hearts}</div>
                 <small>${player.hand.length} Karten</small>
                 <br>
                 <small>${player.alive ? "Im Spiel" : "Ausgeschieden"}</small>
                 <br>
                 <small>${player.isAI ? profileInfo.badge : "👤 Mensch"}</small>
+                ${mateHint}
             </div>
             ${statusBadges.length > 0 ? `<div class="player-effects">${statusBadges.join("")}</div>` : ""}
         `;
@@ -1109,7 +1333,7 @@ function render() {
     const placeholder = document.createElement("option");
 
     placeholder.value = "";
-    placeholder.textContent = "— Gegner auswählen —";
+    placeholder.textContent = "— Spieler auswählen —";
     placeholder.disabled = true;
     placeholder.selected = true;
 
@@ -1129,14 +1353,15 @@ function render() {
         targetLabel.id = "targetPlayerLabel";
         targetLabel.htmlFor = "targetPlayer";
 
-        targetLabel.textContent =
-            "Zielspieler (für Angriff, Kanone, Pest, Magier, Zeitstopp und Tausch): ";
-
         targetSelect.parentNode.insertBefore(
             targetLabel,
             targetSelect
         );
     }
+
+    targetLabel.textContent = isTeamMode()
+        ? "Zielspieler (Gegner für Angriff/Effekte, Teamkollege nur für Tausch): "
+        : "Zielspieler (für Angriff, Kanone, Pest, Magier, Zeitstopp und Tausch): ";
 
     targetLabel.hidden = false;
     targetSelect.hidden = false;
@@ -1146,13 +1371,16 @@ function render() {
             const option = document.createElement("option");
 
             option.value = index;
-            option.textContent = target.name;
+            const teamTag = isTeamMode() && target.team
+                ? ` [${TEAM_INFO[target.team].label}]`
+                : "";
+            option.textContent = `${target.name}${teamTag}`;
 
             targetSelect.appendChild(option);
         }
     });
 
-    if (!isValidTargetIndex(selectedTarget)) {
+    if (!isValidTargetIndex(selectedTarget, { allowTeammates: isTeamMode() })) {
         selectedTarget = null;
     }
     targetSelect.value = selectedTarget !== null ? String(selectedTarget) : "";
@@ -1270,8 +1498,9 @@ function renderAttacks() {
 // ZIELSPIELER PRÜFEN
 // ========================================
 
-function getSelectedTarget() {
-    if (isValidTargetIndex(selectedTarget)) {
+function getSelectedTarget(options = {}) {
+    const allowTeammates = Boolean(options.allowTeammates);
+    if (isValidTargetIndex(selectedTarget, { allowTeammates })) {
         return selectedTarget;
     }
 
@@ -1280,7 +1509,7 @@ function getSelectedTarget() {
 
     const index = value === "" ? -1 : Number(value);
 
-    return isValidTargetIndex(index) ? index : null;
+    return isValidTargetIndex(index, { allowTeammates }) ? index : null;
 }
 
 
@@ -1307,10 +1536,14 @@ function attack(card) {
     }
 
     const attacker = players[currentPlayer];
-    const targetIndex = getSelectedTarget();
+    const targetIndex = getSelectedTarget({ allowTeammates: false });
 
     if (targetIndex === null) {
-        setStatus("Bitte wähle ein gültiges Angriffsziel.");
+        setStatus(
+            isTeamMode()
+                ? "Bitte wähle einen Gegner als Angriffsziel."
+                : "Bitte wähle ein gültiges Angriffsziel."
+        );
         return;
     }
 
@@ -1373,22 +1606,33 @@ function playSpecialCard(card) {
 
     const player = players[currentPlayer];
 
-    const targetEffects = [
+    const enemyTargetEffects = [
         "cannon",
         "plague",
         "magician",
-        "timestop",
-        "swap"
+        "timestop"
     ];
 
     let targetIndex = null;
 
-    if (targetEffects.includes(card.effect)) {
-        targetIndex = getSelectedTarget();
+    if (enemyTargetEffects.includes(card.effect)) {
+        targetIndex = getSelectedTarget({ allowTeammates: false });
 
         if (targetIndex === null) {
             setStatus(
-                "Bitte wähle zuerst einen Zielspieler aus."
+                isTeamMode()
+                    ? "Bitte wähle zuerst einen Gegner als Ziel aus."
+                    : "Bitte wähle zuerst einen Zielspieler aus."
+            );
+
+            return;
+        }
+    } else if (card.effect === "swap") {
+        targetIndex = getSelectedTarget({ allowTeammates: true });
+
+        if (targetIndex === null) {
+            setStatus(
+                "Bitte wähle zuerst einen Zielspieler für den Tausch aus."
             );
 
             return;
@@ -1546,6 +1790,7 @@ function playSpecialCard(card) {
                 if (
                     !target.alive ||
                     index === currentPlayer ||
+                    areTeammates(player, target) ||
                     target.hand.length === 0
                 ) {
                     return;
@@ -2071,6 +2316,8 @@ function eliminatePlayer(player) {
     discard.push(...player.hand);
     player.hand = [];
 
+    advanceRoundIfComplete();
+
     setStatus(`${player.name} ist ausgeschieden!`);
 }
 
@@ -2084,7 +2331,12 @@ function checkWinner() {
         player => player.alive
     );
 
-    if (alivePlayers.length <= 1) {
+    const winningTeam = getWinningTeam();
+    const isFinished = isTeamMode()
+        ? (winningTeam !== null || alivePlayers.length === 0)
+        : alivePlayers.length <= 1;
+
+    if (isFinished) {
         gameOver = true;
 
         document.getElementById("actions").hidden = true;
@@ -2092,10 +2344,14 @@ function checkWinner() {
         document.getElementById("handPanel").hidden = true;
         document.getElementById("winnerArea").hidden = false;
 
-        document.getElementById("winnerMessage").textContent =
-            alivePlayers.length === 1
-                ? `🏆 ${alivePlayers[0].name} hat gewonnen!`
-                : "Unentschieden!";
+        let winnerText = "Unentschieden!";
+        if (isTeamMode() && winningTeam && TEAM_INFO[winningTeam]) {
+            winnerText = `🏆 ${TEAM_INFO[winningTeam].label} hat gewonnen!`;
+        } else if (alivePlayers.length === 1) {
+            winnerText = `🏆 ${alivePlayers[0].name} hat gewonnen!`;
+        }
+
+        document.getElementById("winnerMessage").textContent = winnerText;
 
         renderPlayers();
         renderLeaderboard();
@@ -2115,10 +2371,23 @@ function getAIProfile(player) {
     return player.aiProfile || "simple";
 }
 
-function chooseAITarget(player = players[currentPlayer]) {
+function chooseAITarget(player = players[currentPlayer], options = {}) {
+    const allowTeammates = Boolean(options.allowTeammates);
     const profile = getAIProfile(player);
-    const targets = players.filter((p, index) => p.alive && index !== currentPlayer);
+    const targets = players.filter((p, index) =>
+        p.alive &&
+        index !== currentPlayer &&
+        (allowTeammates || !areTeammates(player, p))
+    );
     if (targets.length === 0) return null;
+
+    if (allowTeammates && isTeamMode()) {
+        const mates = targets.filter(p => areTeammates(player, p));
+        if (mates.length > 0) {
+            mates.sort((a, b) => a.hand.length - b.hand.length);
+            return mates[0].id;
+        }
+    }
 
     targets.sort((a, b) => {
         if (profile === "aggressive") {
@@ -2241,18 +2510,20 @@ function chooseAILeaderCard(player) {
 function chooseAISpecialCard(player) {
     const profile = getAIProfile(player);
     const cards = player.hand;
-    const target = chooseAITarget(player);
+    const enemyTarget = chooseAITarget(player, { allowTeammates: false });
+    const swapTarget = chooseAITarget(player, { allowTeammates: true });
     const byEffect = effect => cards.find(c => c.effect === effect);
 
     if (profile === "simple") {
         if (player.lives < MAX_LIVES && byEffect("life")) return byEffect("life");
         const leader = chooseAILeaderCard(player);
         if (leader) return leader;
-        if (target !== null) {
-            for (const eff of ["magician", "cannon", "lightning", "timestop", "swap", "plague"]) {
+        if (enemyTarget !== null) {
+            for (const eff of ["magician", "cannon", "lightning", "timestop", "plague"]) {
                 if (byEffect(eff)) return byEffect(eff);
             }
         }
+        if (swapTarget !== null && byEffect("swap")) return byEffect("swap");
         if (player.hand.length <= 7 && byEffect("treasure")) return byEffect("treasure");
         if (player.hand.length <= 6 && byEffect("phalanx")) return byEffect("phalanx");
         if (byEffect("joker")) return byEffect("joker");
@@ -2279,11 +2550,12 @@ function chooseAISpecialCard(player) {
         if (eff === "life" && player.lives >= MAX_LIVES) continue;
         if (eff === "treasure" && player.hand.length > 7) continue;
         if (eff === "phalanx" && player.hand.length > 6) continue;
-        if (["cannon", "plague", "magician", "timestop", "swap"].includes(eff) && target === null) continue;
+        if (["cannon", "plague", "magician", "timestop"].includes(eff) && enemyTarget === null) continue;
+        if (eff === "swap" && swapTarget === null) continue;
 
-        if (profile === "trickster" && eff === "swap" && target !== null) {
-            const enemy = players[target];
-            if (enemy.hand.length <= player.hand.length) continue;
+        if (profile === "trickster" && eff === "swap" && swapTarget !== null) {
+            const targetPlayer = players[swapTarget];
+            if (!areTeammates(player, targetPlayer) && targetPlayer.hand.length <= player.hand.length) continue;
         }
 
         return card;
@@ -2356,10 +2628,12 @@ function runAITurn() {
 
     const special = chooseAISpecialCard(player);
     if (special) {
-        const target = chooseAITarget(player);
-        const targetEffects = ["cannon", "plague", "magician", "timestop", "swap"];
+        const enemyTargetEffects = ["cannon", "plague", "magician", "timestop"];
+        const target = special.effect === "swap"
+            ? chooseAITarget(player, { allowTeammates: true })
+            : chooseAITarget(player, { allowTeammates: false });
 
-        if (targetEffects.includes(special.effect)) {
+        if (enemyTargetEffects.includes(special.effect) || special.effect === "swap") {
             if (target === null) {
                 nextPlayer();
                 return;
@@ -2375,7 +2649,7 @@ function runAITurn() {
     }
 
     const attackCard = chooseAIAttackCard(player);
-    const target = chooseAITarget(player);
+    const target = chooseAITarget(player, { allowTeammates: false });
 
     if (attackCard && target !== null) {
         setSelectedTarget(target);
