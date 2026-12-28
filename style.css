@@ -15,6 +15,8 @@
     --panel: #1b2822;
     --red: #d94d55;
     --green: #4baf79;
+    --team-a: #2dd4bf;
+    --team-b: #f08a4b;
 }
 
 *, *::before, *::after {
@@ -368,6 +370,47 @@ input:focus {
     transition: all 0.25s ease;
 }
 
+.player.team-a {
+    border-color: rgba(45, 212, 191, 0.78);
+    background: linear-gradient(
+        145deg,
+        rgba(19, 86, 88, 0.92),
+        rgba(12, 43, 47, 0.96)
+    );
+}
+
+.player.team-b {
+    border-color: rgba(240, 138, 75, 0.78);
+    background: linear-gradient(
+        145deg,
+        rgba(112, 58, 36, 0.92),
+        rgba(56, 28, 19, 0.96)
+    );
+}
+
+.team-badge {
+    display: inline-block;
+    margin-left: 6px;
+    padding: 1px 6px;
+    border-radius: 999px;
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.4px;
+    vertical-align: middle;
+}
+
+.team-badge.team-a {
+    background: rgba(45, 212, 191, 0.22);
+    color: #99f6e4;
+    border: 1px solid rgba(45, 212, 191, 0.65);
+}
+
+.team-badge.team-b {
+    background: rgba(240, 138, 75, 0.24);
+    color: #ffc59e;
+    border: 1px solid rgba(240, 138, 75, 0.65);
+}
+
 .player-info {
     min-width: 0;
     flex: 1;
@@ -399,6 +442,20 @@ input:focus {
     box-shadow:
         0 0 15px #d7b56d35,
         inset 0 0 15px #d7b56d10;
+}
+
+.player.active.team-a {
+    box-shadow:
+        0 0 0 1px rgba(45, 212, 191, 0.7),
+        0 0 16px #d7b56d45,
+        inset 0 0 14px rgba(45, 212, 191, 0.16);
+}
+
+.player.active.team-b {
+    box-shadow:
+        0 0 0 1px rgba(240, 138, 75, 0.7),
+        0 0 16px #d7b56d45,
+        inset 0 0 14px rgba(240, 138, 75, 0.16);
 }
 
 .player.active::after {
@@ -1317,6 +1374,16 @@ footer {
     padding: 9px;
 }
 
+#playerNames.team-setup > div:nth-child(odd) {
+    border-left: 3px solid var(--team-a);
+    padding-left: 8px;
+}
+
+#playerNames.team-setup > div:nth-child(even) {
+    border-right: 3px solid var(--team-b);
+    padding-right: 8px;
+}
+
 /* Spielerauswahl kompakter gestalten */
 #setup {
     max-width: 850px;
@@ -1478,4 +1545,20 @@ footer {
         max-height: none;
         overflow: visible;
     }
+}
+
+.leaderboard-table tbody tr.team-a {
+    background: rgba(45, 212, 191, 0.14);
+    box-shadow: inset 3px 0 0 rgba(45, 212, 191, 0.85);
+}
+
+.leaderboard-table tbody tr.team-b {
+    background: rgba(240, 138, 75, 0.14);
+    box-shadow: inset 3px 0 0 rgba(240, 138, 75, 0.85);
+}
+
+.leaderboard-table tbody tr.rank-1 {
+    background: rgba(215, 181, 109, 0.24);
+    color: #fff2c6;
+    font-weight: 700;
 }
