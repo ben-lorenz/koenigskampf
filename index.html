@@ -23,13 +23,20 @@
                 <option value="classic" selected>Klassisch (Standard)</option>
                 <option value="custom">Individuell (Sonderkarten wählen)</option>
                 <option value="leader">Anführer-Modus (max. 4 Spieler)</option>
+                <option value="team">Team-Modus (2v2 / 3v3)</option>
             </select>
             <p id="modeHint" class="mode-hint"></p>
 
-            <div id="customSpecialsPanel" class="custom-specials-panel" hidden>
-                <label>Sonderkarten im Deck</label>
-                <div id="customSpecialCards" class="custom-cards-grid"></div>
-            </div>
+            <details id="customSpecialsPanel" class="custom-specials-panel" hidden>
+                <summary class="custom-specials-summary">Sonderkarten im Deck</summary>
+                <div class="custom-specials-body">
+                    <div class="custom-specials-actions">
+                        <button type="button" id="customSelectAll" class="secondary small">Alle</button>
+                        <button type="button" id="customSelectNone" class="secondary small">Keine</button>
+                    </div>
+                    <div id="customSpecialCards" class="custom-cards-grid"></div>
+                </div>
+            </details>
 
             <label class="checkbox-row">
                 <input type="checkbox" id="dimInvalidDefense" checked>
