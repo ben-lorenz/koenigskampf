@@ -1562,3 +1562,63 @@ footer {
     color: #fff2c6;
     font-weight: 700;
 }
+
+/* =========================================
+   START SPIELER-AUSLOSUNG (.player.rolling)
+   ========================================= */
+
+.player.rolling {
+    transform: translateY(-2px) scale(1.03);
+    border-color: var(--gold-light);
+    background: linear-gradient(
+        145deg,
+        #546b44,
+        #283d2c
+    );
+    box-shadow:
+        0 0 0 2px rgba(241, 217, 156, 0.9),
+        0 0 18px rgba(215, 181, 109, 0.55);
+    filter: brightness(1.12);
+    transition: transform 85ms ease-out, box-shadow 85ms ease-out, filter 85ms ease-out;
+    z-index: 3;
+}
+
+.player.rolling.team-a {
+    border-color: var(--team-a);
+    box-shadow:
+        0 0 0 2px var(--team-a),
+        0 0 18px rgba(45, 212, 191, 0.55);
+}
+
+.player.rolling.team-b {
+    border-color: var(--team-b);
+    box-shadow:
+        0 0 0 2px var(--team-b),
+        0 0 18px rgba(240, 138, 75, 0.55);
+}
+
+/* Kleines Würfel-Label oben rechts, damit .player.active::after ("AM ZUG") erhalten bleibt */
+.player.rolling::before {
+    content: "🎲";
+    position: absolute;
+    top: 4px;
+    right: 6px;
+    font-size: 12px;
+    line-height: 1;
+    pointer-events: none;
+    animation: koenig-roll-wiggle 220ms ease-in-out infinite alternate;
+}
+
+@keyframes koenig-roll-wiggle {
+    from { transform: scale(0.92) rotate(-10deg); }
+    to   { transform: scale(1.12) rotate(10deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .player.rolling,
+    .player.rolling::before {
+        animation: none;
+        transition: none;
+        transform: none;
+    }
+}
