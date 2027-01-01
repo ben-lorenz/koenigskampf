@@ -64,7 +64,7 @@ const AI_PROFILES = {
     aggressive: { label: "KI: Draufgänger", badge: "⚔ Draufgänger" },
     defensive: { label: "KI: Festung", badge: "🛡 Festung" },
     trickster: { label: "KI: Taktiker", badge: "🃏 Taktiker" },
-    opportunist: { label: "KI: Opportunist", badge: "💎 Opportunist" }
+    strategist: { label: "KI: Stratege (Profi)", badge: "🧠 Stratege" }
 };
 
 const SPECIAL_CARDS = [
@@ -121,6 +121,11 @@ let eliminationCounter = 0;
 let roundNumber = 1;
 let roundActedIds = new Set();
 
+// Auslosungs-Phase vor dem allerersten Zug (berührt roundNumber / Team-Cursor nicht)
+let openingRollActive = false;
+let openingHighlightIndex = null;
+let openingRollTimer = null;
+
 
 // ========================================
 // KI-GESCHWINDIGKEIT
@@ -128,6 +133,77 @@ let roundActedIds = new Set();
 
 function scheduleAI(callback) {
     setTimeout(callback, 2500);
+}
+
+
+// ========================================
+// START SPIELER-AUSLOSUNG
+// ========================================
+
+function clearOpeningRoll() {
+    openingRollActive = false;
+    openingHighlightIndex = null;
+    if (openingRollTimer !== null) {
+        clearTimeout(openingRollTimer);
+        openingRollTimer = null;
+    }
+}
+
+function startOpeningRoll(onComplete) {
+    clearOpeningRoll();
+
+    const candidates = players
+        .map((p, idx) => ({ p, idx }))
+        .filter(({ p }) => p.alive)
+        .map(({ idx }) => idx);
+
+    if (candidates.length <= 1) {
+        onComplete(candidates[0] ?? 0);
+        return;
+    }
+
+    openingRollActive = true;
+    const winnerIndex = candidates[Math.floor(Math.random() * candidates.length)];
+
+    const steps = [];
+    const rounds = 2;
+    for (let r = 0; r < rounds; r++) {
+        steps.push(...candidates);
+    }
+    const winnerPos = candidates.indexOf(winnerIndex);
+    steps.push(...candidates.slice(0, winnerPos + 1));
+
+    let stepIdx = 0;
+    setStatus("🎲 Startspieler wird ausgelost...");
+    renderPlayers();
+
+    const tick = () => {
+        if (gameOver || !openingRollActive) {
+            clearOpeningRoll();
+            return;
+        }
+
+        openingHighlightIndex = steps[stepIdx];
+        renderPlayers();
+
+        if (stepIdx >= steps.length - 1) {
+            const chosen = openingHighlightIndex;
+            openingRollTimer = setTimeout(() => {
+                clearOpeningRoll();
+                if (!gameOver) {
+                    onComplete(chosen);
+                }
+            }, 450);
+            return;
+        }
+
+        const progress = stepIdx / Math.max(1, steps.length - 1);
+        const delay = Math.round(70 + progress * progress * 240);
+        stepIdx++;
+        openingRollTimer = setTimeout(tick, delay);
+    };
+
+    openingRollTimer = setTimeout(tick, 90);
 }
 
 
@@ -269,16 +345,13 @@ function getRankedPlayers() {
         const aAlive = aOrder === null;
         const bAlive = bOrder === null;
 
-        // Realitätsnahe Reihenfolge: Überlebende vor Ausgeschiedenen
         if (aAlive && !bAlive) return -1;
         if (!aAlive && bAlive) return 1;
 
-        // Beide ausgeschieden: später ausgeschieden steht weiter oben
         if (!aAlive && !bAlive && aOrder !== bOrder) {
             return bOrder - aOrder;
         }
 
-        // Nur bei Gleichstand (z. B. beide noch am Leben) Siegerteam bevorzugen
         if (winningTeam) {
             const aWin = a.team === winningTeam ? 1 : 0;
             const bWin = b.team === winningTeam ? 1 : 0;
@@ -405,7 +478,7 @@ function createDeck(mode = currentMode, enabledEffects = customEnabledEffects) {
 
         let count = special.count;
         if (mode === "leader" && special.effect === "joker") {
-            count += SUITS.length; // Mehr Narr-Karten zum Ausgleich permanenter Anführer
+            count += SUITS.length;
         }
 
         for (let i = 0; i < count; i++) {
@@ -422,7 +495,6 @@ function createDeck(mode = currentMode, enabledEffects = customEnabledEffects) {
         }
     });
 
-    // Anführer-Sonderkarten (1 pro Farbe) – entfallen im Anführer-Modus
     if (isEffectEnabled("leader")) {
         SUITS.forEach(suit => {
             cards.push({
@@ -691,7 +763,7 @@ function createNameInputs() {
             <option value="ai:aggressive">KI: Draufgänger</option>
             <option value="ai:defensive">KI: Festung</option>
             <option value="ai:trickster">KI: Taktiker</option>
-            <option value="ai:opportunist">KI: Opportunist</option>
+            <option value="ai:strategist">KI: Stratege (Profi)</option>
         `;
 
         row.appendChild(input);
@@ -736,6 +808,15 @@ function saveSetupConfig() {
     }
 }
 
+function normalizePlayerTypeValue(rawType) {
+    if (rawType === "human") return "human";
+    if (typeof rawType === "string" && rawType.startsWith("ai:")) {
+        const profile = rawType.split(":")[1];
+        return AI_PROFILES[profile] ? `ai:${profile}` : "ai:simple";
+    }
+    return "human";
+}
+
 function loadSetupConfig() {
     try {
         const raw = localStorage.getItem(STORAGE_KEY);
@@ -775,7 +856,9 @@ function loadSetupConfig() {
             const nameEl = document.getElementById(`playerName${i}`);
             const typeEl = document.getElementById(`playerType${i}`);
             if (nameEl && typeof entry.name === "string") nameEl.value = entry.name;
-            if (typeEl && typeof entry.type === "string") typeEl.value = entry.type;
+            if (typeEl && typeof entry.type === "string") {
+                typeEl.value = normalizePlayerTypeValue(entry.type);
+            }
         });
 
         syncModeUI();
@@ -802,6 +885,7 @@ document.getElementById("playerNames").addEventListener("change", saveSetupConfi
 
 document.getElementById("targetPlayer")
     .addEventListener("change", event => {
+        if (openingRollActive) return;
         const value = event.target.value;
         const parsed = value === "" ? -1 : Number(value);
         setSelectedTarget(parsed);
@@ -810,6 +894,7 @@ document.getElementById("targetPlayer")
 const rematchButton = document.getElementById("rematchButton");
 if (rematchButton) {
     rematchButton.addEventListener("click", () => {
+        clearOpeningRoll();
         loadSetupConfig();
         startGame();
     });
@@ -824,6 +909,7 @@ document.getElementById("startButton")
     .addEventListener("click", startGame);
 
 function startGame() {
+    clearOpeningRoll();
     saveSetupConfig();
 
     currentMode = getSelectedMode();
@@ -850,7 +936,9 @@ function startGame() {
             `playerName${i}`
         ).value.trim();
 
-        const rawType = document.getElementById(`playerType${i}`).value;
+        const rawType = normalizePlayerTypeValue(
+            document.getElementById(`playerType${i}`).value
+        );
         const isAI = rawType.startsWith("ai:");
         const aiProfile = isAI ? rawType.split(":")[1] : null;
 
@@ -882,7 +970,7 @@ function startGame() {
     deck = createDeck(currentMode, customEnabledEffects);
     discard = [];
 
-    currentPlayer = isTeamMode() ? (pickNextTeamPlayer() ?? 0) : 0;
+    currentPlayer = 0;
 
     pendingDefense = null;
     healingMode = false;
@@ -905,7 +993,18 @@ function startGame() {
     document.getElementById("handPanel").hidden = false;
     hideLeaderboard();
 
-    beginTurn();
+    startOpeningRoll(starterIdx => {
+        currentPlayer = starterIdx;
+
+        if (isTeamMode() && players[starterIdx]?.team) {
+            const starterTeam = players[starterIdx].team;
+            const otherTeam = starterTeam === "A" ? "B" : "A";
+            lastTeamTurn = otherTeam;
+            teamTurnCursor[starterTeam] = starterIdx;
+        }
+
+        beginTurn();
+    });
 }
 
 
@@ -964,7 +1063,7 @@ function getActionText() {
 // ========================================
 
 function beginTurn() {
-    if (gameOver) return;
+    if (gameOver || openingRollActive) return;
 
     const player = players[currentPlayer];
 
@@ -986,7 +1085,6 @@ function beginTurn() {
     selectedCards = [];
     selectedTarget = null;
 
-    // Zeitstopp berücksichtigen
     actionsUsed = Math.min(
         player.actionsToSkip || 0,
         MAX_ACTIONS
@@ -1157,15 +1255,23 @@ function renderPlayers() {
             element.classList.add(TEAM_INFO[player.team].className);
         }
 
-        if (player.alive && index === currentPlayer && !gameOver) {
+        const isHighlighted = openingRollActive
+            ? index === openingHighlightIndex
+            : (player.alive && index === currentPlayer && !gameOver);
+
+        if (isHighlighted) {
             element.classList.add("active");
+        }
+
+        if (openingRollActive && index === openingHighlightIndex) {
+            element.classList.add("rolling");
         }
 
         if (!player.alive) {
             element.classList.add("dead");
         }
 
-        const isTargetable = player.alive && index !== currentPlayer && !gameOver;
+        const isTargetable = !openingRollActive && player.alive && index !== currentPlayer && !gameOver;
         if (isTargetable) {
             element.classList.add("targetable");
             element.setAttribute("role", "button");
@@ -1173,14 +1279,14 @@ function renderPlayers() {
             element.setAttribute("aria-pressed", String(index === selectedTarget));
 
             element.addEventListener("click", () => {
-                if (gameOver || pendingDefense || discardMode) return;
+                if (gameOver || openingRollActive || pendingDefense || discardMode) return;
                 setSelectedTarget(index);
             });
 
             element.addEventListener("keydown", event => {
                 if (event.key === "Enter" || event.key === " ") {
                     event.preventDefault();
-                    if (gameOver || pendingDefense || discardMode) return;
+                    if (gameOver || openingRollActive || pendingDefense || discardMode) return;
                     setSelectedTarget(index);
                 }
             });
@@ -1280,6 +1386,7 @@ function renderHand(player, container, defense = false) {
         const element = createCardElement(
             card,
             () => {
+                if (openingRollActive) return;
                 if (defense) {
                     defend(card);
                 } else if (discardMode) {
@@ -1307,7 +1414,7 @@ function renderHand(player, container, defense = false) {
 // ========================================
 
 function render() {
-    if (gameOver) return;
+    if (gameOver || openingRollActive) return;
 
     const player = players[currentPlayer];
 
@@ -1520,6 +1627,7 @@ function getSelectedTarget(options = {}) {
 function attack(card) {
     if (
         gameOver ||
+        openingRollActive ||
         pendingDefense ||
         healingMode ||
         discardMode
@@ -1583,6 +1691,7 @@ function attack(card) {
 function playSpecialCard(card) {
     if (
         gameOver ||
+        openingRollActive ||
         pendingDefense ||
         healingMode ||
         discardMode
@@ -1866,7 +1975,6 @@ function playSpecialCard(card) {
         }
     }
 
-    // Jede ausgespielte Sonderkarte (außer dem Anführer selbst) zählt als Zug/Aktion
     if (card.effect !== "leader") {
         tickLeader(player);
     }
@@ -1882,7 +1990,7 @@ function playSpecialCard(card) {
 // ========================================
 
 function discardSelectedCard(card) {
-    if (!discardMode || gameOver) return;
+    if (!discardMode || gameOver || openingRollActive) return;
 
     const player = players[currentPlayer];
 
@@ -1915,7 +2023,6 @@ function canDefend(
     defender = null,
     attackBonus = 0
 ) {
-    // Schild blockiert jeden Angriff
     if (
         defenseCard.special &&
         defenseCard.effect === "shield"
@@ -1923,7 +2030,6 @@ function canDefend(
         return true;
     }
 
-    // Spiegel reflektiert einen Angriff nur einmal
     if (
         defenseCard.special &&
         defenseCard.effect === "mirror" &&
@@ -1932,7 +2038,6 @@ function canDefend(
         return true;
     }
 
-    // Sonderkarten ohne Verteidigungsfunktion können nicht normal verteidigen
     if (defenseCard.special) {
         return false;
     }
@@ -1944,17 +2049,14 @@ function canDefend(
     const isAttackTrump = !attackCard.special && attackCard.suit === trump.name;
     const isDefenseTrump = defenseCard.suit === trump.name;
 
-    // Angriff ist Trumpf: nur ein höherer Trumpf kontert
     if (isAttackTrump) {
         return isDefenseTrump && effectiveDefenseValue > effectiveAttackValue;
     }
 
-    // Trumpfkarten können jeden Nicht-Trumpf-Angriff kontern
     if (isDefenseTrump) {
         return true;
     }
 
-    // Gleiche Farbe: höherer Wert gewinnt
     if (
         defenseCard.suit === attackCard.suit &&
         effectiveDefenseValue > effectiveAttackValue
@@ -1971,7 +2073,7 @@ function canDefend(
 // ========================================
 
 function defend(card) {
-    if (!pendingDefense) return;
+    if (!pendingDefense || openingRollActive) return;
 
     const defense = pendingDefense;
     const defender = players[defense.defender];
@@ -2037,7 +2139,6 @@ function defend(card) {
         return;
     }
 
-    // Normale Verteidigung oder Schild -> Angriff des Angreifers ist gescheitert
     const attacker = players[defense.attacker];
     if (attacker) {
         recordStat(attacker, "failedAttacks", 1);
@@ -2083,7 +2184,7 @@ document.getElementById("giveUpButton")
     .addEventListener("click", giveUp);
 
 function giveUp() {
-    if (!pendingDefense) return;
+    if (!pendingDefense || openingRollActive) return;
 
     const defense = pendingDefense;
     const defender = players[defense.defender];
@@ -2133,6 +2234,8 @@ document.getElementById("healButton")
     .addEventListener("click", startHealing);
 
 function startHealing() {
+    if (openingRollActive) return;
+
     const player = players[currentPlayer];
 
     if (
@@ -2157,6 +2260,8 @@ function startHealing() {
 // ========================================
 
 function selectHealingCard(card) {
+    if (openingRollActive) return;
+
     const player = players[currentPlayer];
 
     if (!healingMode || player.healedThisTurn) return;
@@ -2271,6 +2376,7 @@ document.getElementById("endTurnButton")
     .addEventListener("click", () => {
         if (
             gameOver ||
+            openingRollActive ||
             pendingDefense ||
             discardMode
         ) return;
@@ -2337,6 +2443,7 @@ function checkWinner() {
         : alivePlayers.length <= 1;
 
     if (isFinished) {
+        clearOpeningRoll();
         gameOver = true;
 
         document.getElementById("actions").hidden = true;
@@ -2368,7 +2475,27 @@ function checkWinner() {
 // ========================================
 
 function getAIProfile(player) {
-    return player.aiProfile || "simple";
+    return AI_PROFILES[player.aiProfile] ? player.aiProfile : "simple";
+}
+
+function getSuitHandCounts(player) {
+    const counts = {};
+    player.hand.forEach(c => {
+        if (!c.special && c.suit) {
+            counts[c.suit] = (counts[c.suit] || 0) + 1;
+        }
+    });
+    return counts;
+}
+
+function isCardProtectedForStrategist(player, card) {
+    if (!card) return false;
+    if (card.special) {
+        return card.effect === "shield" || card.effect === "mirror";
+    }
+    if (card.suit === trump.name && card.value >= 11) return true;
+    const leaders = getPlayerLeaders(player).filter(l => l && (l.permanent || l.charges > 0));
+    return leaders.some(l => l.suit === card.suit && card.value >= 12);
 }
 
 function chooseAITarget(player = players[currentPlayer], options = {}) {
@@ -2384,9 +2511,50 @@ function chooseAITarget(player = players[currentPlayer], options = {}) {
     if (allowTeammates && isTeamMode()) {
         const mates = targets.filter(p => areTeammates(player, p));
         if (mates.length > 0) {
+            if (profile === "strategist") {
+                mates.sort((a, b) => {
+                    const scoreA = a.hand.length * 2 + a.lives * 3;
+                    const scoreB = b.hand.length * 2 + b.lives * 3;
+                    return scoreA - scoreB;
+                });
+                return mates[0].id;
+            }
             mates.sort((a, b) => a.hand.length - b.hand.length);
             return mates[0].id;
         }
+    }
+
+    if (profile === "strategist") {
+        let bestId = targets[0].id;
+        let bestScore = -Infinity;
+
+        for (const target of targets) {
+            let score = 0;
+
+            // Finisher-Bonus: Gegner mit 1 Leben sind priorisiert
+            if (target.lives === 1) score += 45;
+            else if (target.lives === 2) score += 18;
+            else score += (MAX_LIVES - target.lives) * 5;
+
+            // Wenige Handkarten = schwächere Verteidigung
+            score += Math.max(0, 6 - target.hand.length) * 6;
+
+            // Aktive Schwächungen ausnutzen
+            score += (target.plaguePenalty || 0) * 7;
+            score += (target.actionsToSkip || 0) * 5;
+
+            // Im Team-Modus: leichtes Plus für den Gegner, der den eigenen Teamkollegen eher unter Druck setzt
+            if (isTeamMode() && target.hand.length <= 3) {
+                score += 6;
+            }
+
+            if (score > bestScore) {
+                bestScore = score;
+                bestId = target.id;
+            }
+        }
+
+        return bestId;
     }
 
     targets.sort((a, b) => {
@@ -2398,17 +2566,10 @@ function chooseAITarget(player = players[currentPlayer], options = {}) {
             if (b.hand.length !== a.hand.length) return b.hand.length - a.hand.length;
             return a.lives - b.lives;
         }
-        if (profile === "opportunist") {
-            const aScore = (MAX_LIVES - a.lives) * 2 + (a.plaguePenalty || 0);
-            const bScore = (MAX_LIVES - b.lives) * 2 + (b.plaguePenalty || 0);
-            if (bScore !== aScore) return bScore - aScore;
-            return a.lives - b.lives;
-        }
         if (profile === "defensive") {
             if (b.hand.length !== a.hand.length) return b.hand.length - a.hand.length;
             return b.lives - a.lives;
         }
-        // simple
         if (a.lives !== b.lives) return a.lives - b.lives;
         return b.hand.length - a.hand.length;
     });
@@ -2432,6 +2593,25 @@ function findAIHealingCards(player) {
 
     if (candidates.length === 0) return null;
 
+    if (profile === "strategist") {
+        const activeLeaderSuits = new Set(
+            getPlayerLeaders(player)
+                .filter(l => l && (l.permanent || l.charges > 0))
+                .map(l => l.suit)
+        );
+
+        candidates.sort((a, b) => {
+            const scoreSet = set => {
+                let s = set.reduce((acc, c) => acc + c.value, 0);
+                if (set[0].suit === trump.name) s += 40;
+                if (activeLeaderSuits.has(set[0].suit)) s += 25;
+                return s;
+            };
+            return scoreSet(a) - scoreSet(b);
+        });
+        return candidates[0];
+    }
+
     if (profile === "defensive") {
         candidates.sort((a, b) => {
             const aTrump = a[0].suit === trump.name ? 1 : 0;
@@ -2449,8 +2629,8 @@ function findAIHealingCards(player) {
 function getHealThreshold(player) {
     switch (getAIProfile(player)) {
         case "defensive": return 4;
+        case "strategist": return 3;
         case "aggressive": return 2;
-        case "opportunist": return 3;
         case "trickster": return 2;
         default: return 3;
     }
@@ -2466,6 +2646,15 @@ function aiHeal(player) {
         !hasActionsLeft()
     ) {
         return false;
+    }
+
+    if (getAIProfile(player) === "strategist") {
+        const hasTrumpInSet = cards.some(c => c.suit === trump.name);
+        const hasHighCard = cards.some(c => c.value >= 13);
+        // Stratege verbrennt nur ungern Trumpf oder Asse/Könige für 1 Leben, außer er steht kritisch
+        if (player.lives >= 3 && (hasTrumpInSet || hasHighCard)) {
+            return false;
+        }
     }
 
     if (!consumeAction()) return false;
@@ -2491,24 +2680,127 @@ function chooseAILeaderCard(player) {
     const leaders = player.hand.filter(c => c.effect === "leader");
     if (leaders.length === 0) return null;
 
-    const counts = {};
-    player.hand.forEach(c => {
-        if (!c.special && c.suit) {
-            counts[c.suit] = (counts[c.suit] || 0) + 1;
-        }
-    });
+    const counts = getSuitHandCounts(player);
+    const activeLeaderSuits = new Set(
+        getPlayerLeaders(player)
+            .filter(l => l && (l.permanent || l.charges > 0))
+            .map(l => l.suit)
+    );
 
     leaders.sort((a, b) => {
-        const aScore = (counts[a.suit] || 0) + (a.suit === trump.name ? 3 : 0);
-        const bScore = (counts[b.suit] || 0) + (b.suit === trump.name ? 3 : 0);
+        const aScore = (counts[a.suit] || 0) * 2
+            + (a.suit === trump.name ? 4 : 0)
+            - (activeLeaderSuits.has(a.suit) ? 5 : 0);
+        const bScore = (counts[b.suit] || 0) * 2
+            + (b.suit === trump.name ? 4 : 0)
+            - (activeLeaderSuits.has(b.suit) ? 5 : 0);
         return bScore - aScore;
     });
 
     return leaders[0];
 }
 
+function chooseStrategistSpecialCard(player) {
+    const cards = player.hand;
+    const byEffect = effect => cards.find(c => c.effect === effect);
+    const enemies = players.filter((p, idx) =>
+        p.alive && idx !== currentPlayer && !areTeammates(player, p)
+    );
+    const enemyTargetIdx = chooseAITarget(player, { allowTeammates: false });
+    const enemyTarget = enemyTargetIdx !== null ? players[enemyTargetIdx] : null;
+    const swapTargetIdx = chooseAITarget(player, { allowTeammates: true });
+    const swapTarget = swapTargetIdx !== null ? players[swapTargetIdx] : null;
+
+    const remainingActions = MAX_ACTIONS - actionsUsed;
+    const suitCounts = getSuitHandCounts(player);
+    const hasNormalAttack = cards.some(c => !c.special);
+
+    // 1. Anführer spielen, wenn er echte Treffer-Synergie auf der Hand hat
+    const leaderCard = chooseAILeaderCard(player);
+    if (leaderCard && (suitCounts[leaderCard.suit] || 0) >= 2) {
+        return leaderCard;
+    }
+
+    // 2. Extraleben, wenn angeschlagen und Platz vorhanden
+    if (player.lives <= 2 && byEffect("life")) {
+        return byEffect("life");
+    }
+
+    // 3. Pest, wenn Ziel noch keinen Malus hat und noch Aktionen für einen Angriff bleiben
+    if (
+        enemyTarget &&
+        (enemyTarget.plaguePenalty || 0) < 2 &&
+        remainingActions >= 2 &&
+        byEffect("plague")
+    ) {
+        return byEffect("plague");
+    }
+
+    // 4. Kanone, wenn Gegner noch Karten hat und wir noch Druck aufbauen können
+    if (enemyTarget && enemyTarget.hand.length >= 3 && byEffect("cannon")) {
+        return byEffect("cannon");
+    }
+
+    // 5. Blitz, wenn mehrere Gegner im Spiel sind
+    if (enemies.length >= 2 && byEffect("lightning")) {
+        const enemiesWithCards = enemies.filter(e => e.hand.length > 0).length;
+        if (enemiesWithCards >= 2) return byEffect("lightning");
+    }
+
+    // 6. Zeitstopp gegen gefährliche Gegner (viel Handkarten oder viele Leben)
+    if (
+        enemyTarget &&
+        (enemyTarget.actionsToSkip || 0) === 0 &&
+        (enemyTarget.lives >= 3 || enemyTarget.hand.length >= 5) &&
+        byEffect("timestop")
+    ) {
+        return byEffect("timestop");
+    }
+
+    // 7. Magier nur, wenn Gegner deutlich mehr Karten hat als wir (oder schlechte Hand vermutet wird)
+    if (
+        enemyTarget &&
+        enemyTarget.hand.length >= player.hand.length + 2 &&
+        byEffect("magician")
+    ) {
+        return byEffect("magician");
+    }
+
+    // 8. Tausch gezielt einsetzen (schlechte eigene Hand gegen volle Gegnerhand oder Teamkollegen-Rettung)
+    if (swapTarget && byEffect("swap")) {
+        const isMate = areTeammates(player, swapTarget);
+        const myAttackPower = cards.filter(c => !c.special).length;
+        if (isMate && player.hand.length >= swapTarget.hand.length + 3 && swapTarget.hand.length <= 2) {
+            return byEffect("swap");
+        }
+        if (!isMate && swapTarget.hand.length >= player.hand.length + 3 && myAttackPower <= 1) {
+            return byEffect("swap");
+        }
+    }
+
+    // 9. Schatz / Phalanx bei knapper Hand oder ohne Angriffsoption
+    if (player.hand.length <= 4 && byEffect("treasure")) {
+        return byEffect("treasure");
+    }
+    if (!hasNormalAttack && byEffect("phalanx")) {
+        return byEffect("phalanx");
+    }
+
+    // 10. Narr nur, wenn wir selbst wenig Trumpf auf der Hand haben
+    const myTrumpCount = cards.filter(c => !c.special && c.suit === trump.name).length;
+    if (myTrumpCount === 0 && byEffect("joker")) {
+        return byEffect("joker");
+    }
+
+    return null;
+}
+
 function chooseAISpecialCard(player) {
     const profile = getAIProfile(player);
+    if (profile === "strategist") {
+        return chooseStrategistSpecialCard(player);
+    }
+
     const cards = player.hand;
     const enemyTarget = chooseAITarget(player, { allowTeammates: false });
     const swapTarget = chooseAITarget(player, { allowTeammates: true });
@@ -2533,8 +2825,7 @@ function chooseAISpecialCard(player) {
     const priorities = {
         aggressive: ["leader", "cannon", "lightning", "plague", "life", "magician", "timestop", "swap", "phalanx", "treasure", "joker"],
         defensive: ["life", "leader", "phalanx", "treasure", "joker", "timestop", "plague", "magician", "swap", "cannon", "lightning"],
-        trickster: ["swap", "joker", "timestop", "magician", "leader", "plague", "treasure", "lightning", "life", "phalanx", "cannon"],
-        opportunist: ["life", "leader", "treasure", "phalanx", "cannon", "plague", "lightning", "swap", "timestop", "magician", "joker"]
+        trickster: ["swap", "joker", "timestop", "magician", "leader", "plague", "treasure", "lightning", "life", "phalanx", "cannon"]
     }[profile];
 
     for (const eff of priorities) {
@@ -2569,6 +2860,18 @@ function aiDiscardTreasureCard(player) {
 
     const profile = getAIProfile(player);
     const sorted = [...player.hand].sort((a, b) => {
+        if (profile === "strategist") {
+            const scoreCard = c => {
+                if (c.effect === "mirror" || c.effect === "shield") return 200;
+                if (c.effect === "leader") return 140;
+                if (c.special) return 90;
+                let s = c.value;
+                if (c.suit === trump.name) s += 80;
+                s += getLeaderBonus(player, c) * 6;
+                return s;
+            };
+            return scoreCard(a) - scoreCard(b);
+        }
         if (profile === "defensive") {
             const aKeep = (a.effect === "shield" || a.effect === "mirror" || a.effect === "leader") ? 100 : 0;
             const bKeep = (b.effect === "shield" || b.effect === "mirror" || b.effect === "leader") ? 100 : 0;
@@ -2586,6 +2889,31 @@ function chooseAIAttackCard(player) {
     const normalCards = player.hand.filter(card => !card.special);
     if (normalCards.length === 0) return null;
 
+    if (profile === "strategist") {
+        const targetIdx = chooseAITarget(player, { allowTeammates: false });
+        const target = targetIdx !== null ? players[targetIdx] : null;
+        const targetLowCards = target && target.hand.length <= 2;
+
+        const scored = normalCards.map(card => {
+            const bonus = getLeaderBonus(player, card);
+            const isTrump = card.suit === trump.name;
+            let score = card.value + bonus * 2;
+
+            // Trumpf nur bevorzugen, wenn Gegner wenig Karten hat oder wir ihn unter Druck setzen müssen
+            if (isTrump) {
+                score += targetLowCards ? 16 : -10;
+            }
+
+            // Leichter Anreiz, Anführer-Ladungen mit Treffern zu nutzen
+            if (bonus > 0) score += 6;
+
+            return { card, score };
+        });
+
+        scored.sort((a, b) => b.score - a.score);
+        return scored[0].card;
+    }
+
     const nonTrump = normalCards.filter(c => c.suit !== trump.name);
     const pool = (profile === "defensive" && nonTrump.length > 0) ? nonTrump : normalCards;
 
@@ -2602,7 +2930,7 @@ function chooseAIAttackCard(player) {
 }
 
 function runAITurn() {
-    if (gameOver || pendingDefense) return;
+    if (gameOver || openingRollActive || pendingDefense) return;
 
     const player = players[currentPlayer];
     if (!player || !player.alive || !player.isAI) return;
@@ -2662,7 +2990,7 @@ function runAITurn() {
 }
 
 function runAIDefense() {
-    if (!pendingDefense || gameOver) return;
+    if (!pendingDefense || gameOver || openingRollActive) return;
 
     const defender = players[pendingDefense.defender];
     if (!defender || !defender.isAI) return;
@@ -2679,7 +3007,42 @@ function runAIDefense() {
         return;
     }
 
-    // Festung lässt bei 4+ Leben schwache Angriffe durch, wenn nur Sonderkarten kontern könnten
+    if (profile === "strategist") {
+        const attacker = players[pendingDefense.attacker];
+        const attackPower = pendingDefense.card.value + attackBonus;
+        const isCriticalLife = defender.lives <= 2;
+
+        // Bei hohen Leben & schwachem Angriff lieber einstecken als Trumpf/Schild/Spiegel zu opfern
+        if (!isCriticalLife && attackPower <= 6 && !pendingDefense.card.special) {
+            const hasCheapNormal = validCards.some(
+                c => !c.special && c.suit !== trump.name && c.value <= 10
+            );
+            if (!hasCheapNormal) {
+                giveUp();
+                return;
+            }
+        }
+
+        validCards.sort((a, b) => {
+            const cost = card => {
+                if (card.special && card.effect === "mirror") {
+                    if (attacker && attacker.lives <= 2) return 15;
+                    return isCriticalLife ? 25 : 120;
+                }
+                if (card.special && card.effect === "shield") {
+                    return isCriticalLife ? 30 : 110;
+                }
+                const isTrump = card.suit === trump.name;
+                const bonus = getLeaderBonus(defender, card);
+                return (isTrump ? 75 : 0) + card.value - bonus * 2;
+            };
+            return cost(a) - cost(b);
+        });
+
+        defend(validCards[0]);
+        return;
+    }
+
     if (profile === "defensive" && defender.lives >= 4 && pendingDefense.card.value <= 4) {
         const onlySpecials = validCards.every(c => c.special);
         if (onlySpecials) {
